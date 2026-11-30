@@ -5,46 +5,43 @@ EditorBuildSettings:
   m_ObjectHideFlags: 0
   serializedVersion: 2
   m_Scenes:
-  - enabled: 0
-    path: Assets/Scenes/SampleScene.unity
-    guid: 2cda990e2423bbf4892e6590ba056729
-  - enabled: 0
-    path: Assets/Scenes/01Testing_Scene.unity
-    guid: bf3cdad8f880d284984ccaf9e7303102
-  - enabled: 0
-    path: Assets/Scenes/Final_Scene/Level03.unity
-    guid: a3175bb502f67cf4db0bcd2cfa3867f5
-  - enabled: 0
-    path: Assets/Scenes/Final_Scene/Level04.unity
-    guid: 410e170602750d444a6b33b54a9a59ad
-  - enabled: 0
-    path: Assets/Scenes/GameResult/GameWon_Scene.unity
-    guid: 5fdd70664d382794e942428518738daa
+  - enabled: 1
+    path: Assets/Scenes/TA/Ass07/SceneA.unity
+    guid: 15946a9e256f4734ba4eb910040687c7
+  - enabled: 1
+    path: Assets/Scenes/TA/Ass07/SceneB.unity
+    guid: b5a91f6c08895364daede0d0ac642421
+  - enabled: 1
+    path: Assets/Scenes/TA/Ass07/SceneC.unity
+    guid: 19ca34c59c007fb42b37456a360a1efe
+  - enabled: 1
+    path: Assets/Scenes/TA/Ass07/SceneD.unity
+    guid: a816a49a51c2c9942892dd08660a9ce1
   - enabled: 0
     path: Assets/Scenes/Testing_Scene.unity
     guid: 30e0fbce56ceadb459c93b78ddc22862
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/MainMenu_Scene.unity
     guid: 05a7c67d6d5b783408a608bdf42af37f
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Cutscenes/Intro_Scene.unity
     guid: 1fb81fcb68c7a4440b1573302688e36a
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Final_Scene/Level01.unity
     guid: b87e2adb92d5180459a951e672748a27
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Cutscenes/01To02_Scene.unity
     guid: 37a31d1b72daaaf458b7699f27f15e66
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Final_Scene/Level02.unity
     guid: 5924b9d534a88744d88dee40d573384a
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/Cutscenes/Outro_Scene.unity
     guid: c8d1483be2a566043af187312d720ec8
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/GameResult/GameOver_Scene.unity
     guid: ff1f2092bd472db47b73ddaa5c400abf
-  - enabled: 1
+  - enabled: 0
     path: Assets/Scenes/EndCredit_Scene.unity
     guid: e0b9762706278a74abb2f67cc16af53a
   m_configObjects:
