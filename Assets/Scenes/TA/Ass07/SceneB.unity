@@ -37993,6 +37993,21 @@ MonoBehaviour:
   sceneC: SceneC
   sceneD: SceneD
   normalScene: NormalScene
+  normalWidth: 1920
+  normalHeight: 1080
+  reducedWidth: 1280
+  reducedHeight: 720
+  disableVSync: 1
+  unlimitedFPS: 1
+  workloadGameObjects:
+  - {fileID: 188194680}
+  workloadComponents: []
+  workloadGroups: []
+  showHUD: 1
+  refreshInterval: 0.5
+  fontSize: 16
+  hudPosition: {x: 10, y: 10}
+  hudWidth: 380
 --- !u!4 &1138974698
 Transform:
   m_ObjectHideFlags: 0

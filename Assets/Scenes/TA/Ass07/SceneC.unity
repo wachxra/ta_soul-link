@@ -2650,7 +2650,6 @@ Transform:
   - {fileID: 671260628}
   - {fileID: 2132476052}
   - {fileID: 341830396}
-  - {fileID: 2114880169}
   - {fileID: 827048600}
   - {fileID: 791580500}
   - {fileID: 47066452}
@@ -48248,6 +48247,21 @@ MonoBehaviour:
   sceneC: SceneC
   sceneD: SceneD
   normalScene: NormalScene
+  normalWidth: 1920
+  normalHeight: 1080
+  reducedWidth: 1280
+  reducedHeight: 720
+  disableVSync: 1
+  unlimitedFPS: 1
+  workloadGameObjects:
+  - {fileID: 2114880168}
+  workloadComponents: []
+  workloadGroups: []
+  showHUD: 1
+  refreshInterval: 0.5
+  fontSize: 15
+  hudPosition: {x: 10, y: 10}
+  hudWidth: 380
 --- !u!4 &1415221119
 Transform:
   m_ObjectHideFlags: 0
@@ -64691,7 +64705,7 @@ Transform:
   m_GameObject: {fileID: 2114880168}
   serializedVersion: 2
   m_LocalRotation: {x: -0, y: -0, z: -0, w: 1}
-  m_LocalPosition: {x: -7.3783407, y: 0.72758996, z: 0}
+  m_LocalPosition: {x: 12.66241, y: 2.07726, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -65098,7 +65112,7 @@ Transform:
   - {fileID: 1594239606}
   - {fileID: 1799080952}
   - {fileID: 1753949996}
-  m_Father: {fileID: 74609601}
+  m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!4 &2114941662 stripped
 Transform:
@@ -66840,4 +66854,5 @@ SceneRoots:
   - {fileID: 1643946955}
   - {fileID: 786832696}
   - {fileID: 268295606}
+  - {fileID: 2114880169}
   - {fileID: 1415221119}

@@ -1,8 +1,33 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Unity.Profiling;
 
 public class BenchmarkSceneSelector : MonoBehaviour
 {
+    public enum WorkloadGroupMode
+    {
+        DisableGameObject,
+        Light2D,
+        OneWaySideCollision,
+        GhostDoor,
+        SpiritSceneManager,
+        CustomComponent
+    }
+
+    [Serializable]
+    public class WorkloadGroup
+    {
+        public GameObject root;
+
+        public WorkloadGroupMode mode =
+            WorkloadGroupMode.DisableGameObject;
+
+        public string customComponentName;
+    }
+
     [Header("Benchmark Scenes")]
     [SerializeField] private string sceneA = "SceneA";
     [SerializeField] private string sceneB = "SceneB";
@@ -10,7 +35,137 @@ public class BenchmarkSceneSelector : MonoBehaviour
     [SerializeField] private string sceneD = "SceneD";
     [SerializeField] private string normalScene = "NormalScene";
 
+    [Header("Resolution Settings")]
+    [SerializeField] private int normalWidth = 1920;
+    [SerializeField] private int normalHeight = 1080;
+    [SerializeField] private int reducedWidth = 1280;
+    [SerializeField] private int reducedHeight = 720;
+
+    [Header("Performance Settings")]
+    [SerializeField] private bool disableVSync = true;
+    [SerializeField] private bool unlimitedFPS = true;
+
+    [Header("Workload GameObjects")]
+    [SerializeField]
+    private GameObject[] workloadGameObjects =
+        new GameObject[0];
+
+    [Header("Workload Components")]
+    [SerializeField]
+    private Behaviour[] workloadComponents =
+        new Behaviour[0];
+
+    [Header("Automatic Workload Groups")]
+    [SerializeField]
+    private WorkloadGroup[] workloadGroups =
+        new WorkloadGroup[0];
+
+    [Header("Benchmark HUD")]
+    [SerializeField] private bool showHUD = true;
+
+    [SerializeField, Min(0.1f)]
+    private float refreshInterval = 0.5f;
+
+    [SerializeField, Min(10)]
+    private int fontSize = 15;
+
+    [SerializeField]
+    private Vector2 hudPosition = new Vector2(10f, 10f);
+
+    [SerializeField, Min(250f)]
+    private float hudWidth = 380f;
+
+    private bool reducedWorkload;
+
+    private readonly List<GameObject> targetObjects =
+        new List<GameObject>();
+
+    private readonly List<Behaviour> targetComponents =
+        new List<Behaviour>();
+
+    private readonly Dictionary<GameObject, bool>
+        originalObjectStates =
+        new Dictionary<GameObject, bool>();
+
+    private readonly Dictionary<Behaviour, bool>
+        originalComponentStates =
+        new Dictionary<Behaviour, bool>();
+
+    private float elapsedTime;
+    private int frameCount;
+
+    private float fps;
+    private float frameTime;
+    private float maxFrameTime;
+
+    private double cpuFrameTime = -1;
+    private double cpuMainThreadTime = -1;
+    private double cpuRenderThreadTime = -1;
+    private double gpuFrameTime = -1;
+
+    private long drawCalls = -1;
+    private long batches = -1;
+    private long setPassCalls = -1;
+    private long triangles = -1;
+    private long vertices = -1;
+
+    private long gcAllocated = -1;
+    private long gcUsedMemory = -1;
+
+    private double physics2DTime = -1;
+
+    private readonly FrameTiming[] frameTimings =
+        new FrameTiming[1];
+
+    private ProfilerRecorder drawCallsRecorder;
+    private ProfilerRecorder batchesRecorder;
+    private ProfilerRecorder setPassRecorder;
+    private ProfilerRecorder trianglesRecorder;
+    private ProfilerRecorder verticesRecorder;
+
+    private ProfilerRecorder gcAllocatedRecorder;
+    private ProfilerRecorder gcUsedMemoryRecorder;
+
+    private ProfilerRecorder physics2DRecorder;
+
+    private GUIStyle hudStyle;
+    private Texture2D hudBackground;
+
+    private string hudText = "";
+
+    private readonly StringBuilder textBuilder =
+        new StringBuilder(2048);
+
+    private void Awake()
+    {
+        if (disableVSync)
+            QualitySettings.vSyncCount = 0;
+
+        if (unlimitedFPS)
+            Application.targetFrameRate = -1;
+
+        SetResolution(normalWidth, normalHeight);
+    }
+
+    private void Start()
+    {
+        CollectWorkloadTargets();
+
+        StartProfilerRecorders();
+
+        UpdateHUDText();
+    }
+
     private void Update()
+    {
+        HandleInput();
+
+        FrameTimingManager.CaptureFrameTimings();
+
+        UpdatePerformance();
+    }
+
+    private void HandleInput()
     {
         if (Input.GetKeyDown(KeyCode.F1))
             LoadScene(sceneA);
@@ -24,11 +179,33 @@ public class BenchmarkSceneSelector : MonoBehaviour
         else if (Input.GetKeyDown(KeyCode.F4))
             LoadScene(sceneD);
 
+        else if (Input.GetKeyDown(KeyCode.F5))
+            LoadScene(SceneManager.GetActiveScene().name);
+
+        else if (Input.GetKeyDown(KeyCode.F6))
+            SetResolution(normalWidth, normalHeight);
+
+        else if (Input.GetKeyDown(KeyCode.F7))
+            SetResolution(reducedWidth, reducedHeight);
+
+        else if (Input.GetKeyDown(KeyCode.F8))
+            ToggleWorkload();
+
+        else if (Input.GetKeyDown(KeyCode.F9))
+        {
+            showHUD = !showHUD;
+
+            if (showHUD)
+                UpdateHUDText();
+        }
+
         else if (Input.GetKeyDown(KeyCode.F10))
             LoadScene(normalScene);
 
-        else if (Input.GetKeyDown(KeyCode.F5))
-            LoadScene(SceneManager.GetActiveScene().name);
+        else if (Input.GetKeyDown(KeyCode.F11))
+        {
+            ResetPerformance();
+        }
     }
 
     private void LoadScene(string sceneName)
@@ -38,10 +215,798 @@ public class BenchmarkSceneSelector : MonoBehaviour
             Debug.LogError(
                 "Scene not found: " + sceneName
             );
+
             return;
         }
 
         Time.timeScale = 1f;
+
         SceneManager.LoadScene(sceneName);
+    }
+
+    private void SetResolution(int width, int height)
+    {
+        Screen.SetResolution(
+            width,
+            height,
+            FullScreenMode.Windowed
+        );
+
+        ResetPerformance();
+    }
+
+    private void CollectWorkloadTargets()
+    {
+        targetObjects.Clear();
+        targetComponents.Clear();
+
+        HashSet<GameObject> uniqueObjects =
+            new HashSet<GameObject>();
+
+        HashSet<Behaviour> uniqueComponents =
+            new HashSet<Behaviour>();
+
+        foreach (GameObject target in workloadGameObjects)
+        {
+            AddWorkloadObject(
+                target,
+                uniqueObjects
+            );
+        }
+
+        foreach (Behaviour component in workloadComponents)
+        {
+            AddWorkloadComponent(
+                component,
+                uniqueComponents
+            );
+        }
+
+        foreach (WorkloadGroup group in workloadGroups)
+        {
+            if (group == null || group.root == null)
+                continue;
+
+            if (group.mode ==
+                WorkloadGroupMode.DisableGameObject)
+            {
+                AddWorkloadObject(
+                    group.root,
+                    uniqueObjects
+                );
+
+                continue;
+            }
+
+            string componentName =
+                GetGroupComponentName(group);
+
+            if (string.IsNullOrEmpty(componentName))
+                continue;
+
+            Behaviour[] children =
+                group.root.GetComponentsInChildren<Behaviour>(
+                    true
+                );
+
+            foreach (Behaviour child in children)
+            {
+                if (child == null)
+                    continue;
+
+                Type type = child.GetType();
+
+                if (type.Name == componentName ||
+                    type.FullName == componentName)
+                {
+                    AddWorkloadComponent(
+                        child,
+                        uniqueComponents
+                    );
+                }
+            }
+        }
+
+        Debug.Log(
+            "Benchmark Targets | GameObjects: " +
+            targetObjects.Count +
+            " | Components: " +
+            targetComponents.Count
+        );
+    }
+
+    private string GetGroupComponentName(
+        WorkloadGroup group)
+    {
+        switch (group.mode)
+        {
+            case WorkloadGroupMode.Light2D:
+                return "Light2D";
+
+            case WorkloadGroupMode.OneWaySideCollision:
+                return "OneWaySideCollision";
+
+            case WorkloadGroupMode.GhostDoor:
+                return "GhostDoor";
+
+            case WorkloadGroupMode.SpiritSceneManager:
+                return "SpiritSceneManager";
+
+            case WorkloadGroupMode.CustomComponent:
+                return group.customComponentName;
+
+            default:
+                return "";
+        }
+    }
+
+    private void AddWorkloadObject(
+        GameObject target,
+        HashSet<GameObject> uniqueObjects)
+    {
+        if (target == null)
+            return;
+
+        if (transform.IsChildOf(target.transform))
+        {
+            Debug.LogWarning(
+                "Cannot disable BenchmarkManager " +
+                "or its parent: " + target.name
+            );
+
+            return;
+        }
+
+        if (uniqueObjects.Add(target))
+            targetObjects.Add(target);
+    }
+
+    private void AddWorkloadComponent(
+        Behaviour component,
+        HashSet<Behaviour> uniqueComponents)
+    {
+        if (component == null || component == this)
+            return;
+
+        if (uniqueComponents.Add(component))
+            targetComponents.Add(component);
+    }
+
+    private void ToggleWorkload()
+    {
+        if (targetObjects.Count == 0 &&
+            targetComponents.Count == 0)
+        {
+            Debug.LogWarning(
+                "No workload targets assigned."
+            );
+
+            return;
+        }
+
+        if (!reducedWorkload)
+        {
+            ReduceWorkload();
+        }
+        else
+        {
+            RestoreWorkload();
+        }
+
+        ResetPerformance();
+
+        Debug.Log(
+            "Benchmark Workload: " +
+            (reducedWorkload ? "REDUCED" : "NORMAL")
+        );
+    }
+
+    private void ReduceWorkload()
+    {
+        originalObjectStates.Clear();
+        originalComponentStates.Clear();
+
+        foreach (GameObject target in targetObjects)
+        {
+            if (target == null)
+                continue;
+
+            originalObjectStates[target] =
+                target.activeSelf;
+        }
+
+        foreach (Behaviour component in targetComponents)
+        {
+            if (component == null)
+                continue;
+
+            originalComponentStates[component] =
+                component.enabled;
+        }
+
+        foreach (Behaviour component in targetComponents)
+        {
+            if (component != null)
+                component.enabled = false;
+        }
+
+        foreach (GameObject target in targetObjects)
+        {
+            if (target != null)
+                target.SetActive(false);
+        }
+
+        reducedWorkload = true;
+    }
+
+    private void RestoreWorkload()
+    {
+        foreach (var entry in originalComponentStates)
+        {
+            if (entry.Key != null)
+                entry.Key.enabled = entry.Value;
+        }
+
+        foreach (var entry in originalObjectStates)
+        {
+            if (entry.Key != null)
+                entry.Key.SetActive(entry.Value);
+        }
+
+        originalObjectStates.Clear();
+        originalComponentStates.Clear();
+
+        reducedWorkload = false;
+    }
+
+    private void StartProfilerRecorders()
+    {
+        drawCallsRecorder = CreateRecorder(
+            ProfilerCategory.Render,
+            "Draw Calls Count"
+        );
+
+        batchesRecorder = CreateRecorder(
+            ProfilerCategory.Render,
+            "Batches Count"
+        );
+
+        setPassRecorder = CreateRecorder(
+            ProfilerCategory.Render,
+            "SetPass Calls Count"
+        );
+
+        trianglesRecorder = CreateRecorder(
+            ProfilerCategory.Render,
+            "Triangles Count"
+        );
+
+        verticesRecorder = CreateRecorder(
+            ProfilerCategory.Render,
+            "Vertices Count"
+        );
+
+        gcAllocatedRecorder = CreateRecorder(
+            ProfilerCategory.Memory,
+            "GC Allocated In Frame"
+        );
+
+        gcUsedMemoryRecorder = CreateRecorder(
+            ProfilerCategory.Memory,
+            "GC Used Memory"
+        );
+
+        physics2DRecorder = CreateRecorder(
+            ProfilerCategory.Physics,
+            "Physics2D.Simulate"
+        );
+    }
+
+    private ProfilerRecorder CreateRecorder(
+        ProfilerCategory category,
+        string statName)
+    {
+        try
+        {
+            return ProfilerRecorder.StartNew(
+                category,
+                statName,
+                1
+            );
+        }
+        catch
+        {
+            return default;
+        }
+    }
+
+    private long ReadRecorder(
+        ProfilerRecorder recorder)
+    {
+        if (!recorder.Valid || recorder.Count == 0)
+            return -1;
+
+        return recorder.LastValue;
+    }
+
+    private void UpdateFrameTimings()
+    {
+        cpuFrameTime = -1;
+        cpuMainThreadTime = -1;
+        cpuRenderThreadTime = -1;
+        gpuFrameTime = -1;
+
+        uint count =
+            FrameTimingManager.GetLatestTimings(
+                1,
+                frameTimings
+            );
+
+        if (count == 0)
+            return;
+
+        FrameTiming timing = frameTimings[0];
+
+        cpuFrameTime =
+            ValidateTiming(timing.cpuFrameTime);
+
+        cpuMainThreadTime =
+            ValidateTiming(timing.cpuMainThreadFrameTime);
+
+        cpuRenderThreadTime =
+            ValidateTiming(timing.cpuRenderThreadFrameTime);
+
+        gpuFrameTime =
+            ValidateTiming(timing.gpuFrameTime);
+    }
+
+    private double ValidateTiming(double value)
+    {
+        if (value <= 0 ||
+            double.IsNaN(value) ||
+            double.IsInfinity(value))
+        {
+            return -1;
+        }
+
+        return value;
+    }
+
+    private void UpdateProfilerStats()
+    {
+        drawCalls = ReadRecorder(drawCallsRecorder);
+        batches = ReadRecorder(batchesRecorder);
+        setPassCalls = ReadRecorder(setPassRecorder);
+
+        triangles = ReadRecorder(trianglesRecorder);
+        vertices = ReadRecorder(verticesRecorder);
+
+        gcAllocated = ReadRecorder(gcAllocatedRecorder);
+        gcUsedMemory = ReadRecorder(gcUsedMemoryRecorder);
+
+        long physicsValue =
+            ReadRecorder(physics2DRecorder);
+
+        physics2DTime =
+            physicsValue >= 0
+            ? physicsValue / 1000000.0
+            : -1;
+    }
+
+    private void UpdatePerformance()
+    {
+        float delta = Time.unscaledDeltaTime;
+
+        if (delta <= 0f)
+            return;
+
+        elapsedTime += delta;
+        frameCount++;
+
+        float currentFrameTime = delta * 1000f;
+
+        if (currentFrameTime > maxFrameTime)
+            maxFrameTime = currentFrameTime;
+
+        if (elapsedTime <
+            Mathf.Max(0.1f, refreshInterval))
+        {
+            return;
+        }
+
+        fps = frameCount / elapsedTime;
+
+        frameTime =
+            elapsedTime / frameCount * 1000f;
+
+        elapsedTime = 0f;
+        frameCount = 0;
+
+        if (showHUD)
+        {
+            UpdateFrameTimings();
+            UpdateProfilerStats();
+            UpdateHUDText();
+        }
+    }
+
+    private void ResetPerformance()
+    {
+        elapsedTime = 0f;
+        frameCount = 0;
+
+        fps = 0f;
+        frameTime = 0f;
+        maxFrameTime = 0f;
+
+        cpuFrameTime = -1;
+        cpuMainThreadTime = -1;
+        cpuRenderThreadTime = -1;
+        gpuFrameTime = -1;
+
+        if (showHUD)
+            UpdateHUDText();
+    }
+
+    private string FormatTime(double value)
+    {
+        return value >= 0
+            ? value.ToString("F2") + " ms"
+            : "N/A";
+    }
+
+    private string FormatCount(long value)
+    {
+        return value >= 0
+            ? value.ToString("N0")
+            : "N/A";
+    }
+
+    private string FormatMemory(long bytes)
+    {
+        if (bytes < 0)
+            return "N/A";
+
+        if (bytes >= 1073741824)
+        {
+            return
+                (bytes / 1073741824.0).ToString("F2")
+                + " GB";
+        }
+
+        if (bytes >= 1048576)
+        {
+            return
+                (bytes / 1048576.0).ToString("F2")
+                + " MB";
+        }
+
+        if (bytes >= 1024)
+        {
+            return
+                (bytes / 1024.0).ToString("F2")
+                + " KB";
+        }
+
+        return bytes + " B";
+    }
+
+    private string GetFPSColor()
+    {
+        if (fps >= 60f)
+            return "#86EFAC";
+
+        if (fps >= 30f)
+            return "#FACC15";
+
+        return "#F87171";
+    }
+
+    private void AppendStat(
+        string label,
+        string value)
+    {
+        textBuilder.Append(label);
+        textBuilder.Append(": ");
+        textBuilder.AppendLine(value);
+    }
+
+    private void UpdateHUDText()
+    {
+        textBuilder.Clear();
+
+        string workloadStatus;
+
+        if (targetObjects.Count == 0 &&
+            targetComponents.Count == 0)
+        {
+            workloadStatus = "N/A";
+        }
+        else
+        {
+            workloadStatus =
+                reducedWorkload
+                ? "<color=#FACC15>REDUCED</color>"
+                : "<color=#86EFAC>NORMAL</color>";
+        }
+
+        textBuilder.AppendLine(
+            "<b>BENCHMARK MONITOR</b>"
+        );
+
+        AppendStat(
+            "Scene",
+            SceneManager.GetActiveScene().name
+        );
+
+        AppendStat(
+            "Resolution",
+            Screen.width + " x " + Screen.height
+        );
+
+        AppendStat(
+            "Workload",
+            workloadStatus
+        );
+
+        AppendStat(
+            "Targets",
+            targetObjects.Count + " Objects / " +
+            targetComponents.Count + " Components"
+        );
+
+        textBuilder.AppendLine();
+
+        textBuilder.AppendLine(
+            "<color=#8AB4F8><b>PERFORMANCE</b></color>"
+        );
+
+        AppendStat(
+            "FPS",
+            "<color=" + GetFPSColor() + ">" +
+            fps.ToString("F1") +
+            "</color>"
+        );
+
+        AppendStat(
+            "Frame Time",
+            FormatTime(frameTime)
+        );
+
+        AppendStat(
+            "Max Frame Time",
+            FormatTime(maxFrameTime)
+        );
+
+        textBuilder.AppendLine();
+
+        textBuilder.AppendLine(
+            "<color=#8AB4F8><b>CPU / GPU TIMING</b></color>"
+        );
+
+        AppendStat(
+            "CPU Frame",
+            FormatTime(cpuFrameTime)
+        );
+
+        AppendStat(
+            "CPU Main Thread (Game)",
+            FormatTime(cpuMainThreadTime)
+        );
+
+        AppendStat(
+            "CPU Render Thread (Draw)",
+            FormatTime(cpuRenderThreadTime)
+        );
+
+        AppendStat(
+            "GPU Frame",
+            FormatTime(gpuFrameTime)
+        );
+
+        textBuilder.AppendLine();
+
+        textBuilder.AppendLine(
+            "<color=#8AB4F8><b>RENDERING</b></color>"
+        );
+
+        AppendStat(
+            "Draw Calls",
+            FormatCount(drawCalls)
+        );
+
+        AppendStat(
+            "Batches",
+            FormatCount(batches)
+        );
+
+        AppendStat(
+            "SetPass Calls",
+            FormatCount(setPassCalls)
+        );
+
+        AppendStat(
+            "Triangles",
+            FormatCount(triangles)
+        );
+
+        AppendStat(
+            "Vertices",
+            FormatCount(vertices)
+        );
+
+        textBuilder.AppendLine();
+
+        textBuilder.AppendLine(
+            "<color=#8AB4F8><b>MEMORY / PHYSICS</b></color>"
+        );
+
+        AppendStat(
+            "GC Alloc / Frame",
+            FormatMemory(gcAllocated)
+        );
+
+        AppendStat(
+            "GC Used Memory",
+            FormatMemory(gcUsedMemory)
+        );
+
+        AppendStat(
+            "Physics 2D Simulate",
+            FormatTime(physics2DTime)
+        );
+
+        textBuilder.AppendLine();
+
+        textBuilder.AppendLine(
+            "<color=#8AB4F8><b>CONTROLS</b></color>"
+        );
+
+        textBuilder.AppendLine(
+            "F1-F4 : Select Scene"
+        );
+
+        textBuilder.AppendLine(
+            "F5 : Reset Scene"
+        );
+
+        textBuilder.AppendLine(
+            "F6 / F7 : Resolution"
+        );
+
+        textBuilder.AppendLine(
+            "F8 : Toggle Workload"
+        );
+
+        textBuilder.AppendLine(
+            "F9 : Toggle HUD"
+        );
+
+        textBuilder.AppendLine(
+            "F10 : Normal Scene"
+        );
+
+        textBuilder.AppendLine(
+            "F11 : Reset Peak"
+        );
+
+        hudText = textBuilder.ToString();
+    }
+
+    private void InitializeHUD()
+    {
+        if (hudStyle == null)
+        {
+            hudStyle = new GUIStyle(GUI.skin.label);
+
+            hudStyle.fontSize = fontSize;
+            hudStyle.richText = true;
+            hudStyle.wordWrap = false;
+
+            hudStyle.normal.textColor =
+                Color.white;
+
+            hudStyle.alignment =
+                TextAnchor.UpperLeft;
+        }
+
+        if (hudBackground == null)
+        {
+            hudBackground =
+                new Texture2D(
+                    1,
+                    1,
+                    TextureFormat.RGBA32,
+                    false
+                );
+
+            hudBackground.SetPixel(
+                0,
+                0,
+                new Color(0f, 0f, 0f, 0.85f)
+            );
+
+            hudBackground.Apply();
+        }
+    }
+
+    private void OnGUI()
+    {
+        if (!showHUD)
+            return;
+
+        InitializeHUD();
+
+        float scale = Mathf.Clamp(
+            Screen.height / 1080f,
+            0.5f,
+            2f
+        );
+
+        Matrix4x4 previousMatrix = GUI.matrix;
+
+        GUI.matrix = Matrix4x4.Scale(
+            new Vector3(scale, scale, 1f)
+        );
+
+        GUIContent content =
+            new GUIContent(hudText);
+
+        float height =
+            hudStyle.CalcHeight(
+                content,
+                hudWidth - 24f
+            ) + 24f;
+
+        Rect backgroundRect = new Rect(
+            hudPosition.x,
+            hudPosition.y,
+            hudWidth,
+            height
+        );
+
+        GUI.DrawTexture(
+            backgroundRect,
+            hudBackground
+        );
+
+        GUI.Label(
+            new Rect(
+                hudPosition.x + 12f,
+                hudPosition.y + 12f,
+                hudWidth - 24f,
+                height - 24f
+            ),
+            content,
+            hudStyle
+        );
+
+        GUI.matrix = previousMatrix;
+    }
+
+    private void OnDestroy()
+    {
+        DisposeRecorder(ref drawCallsRecorder);
+        DisposeRecorder(ref batchesRecorder);
+        DisposeRecorder(ref setPassRecorder);
+        DisposeRecorder(ref trianglesRecorder);
+        DisposeRecorder(ref verticesRecorder);
+
+        DisposeRecorder(ref gcAllocatedRecorder);
+        DisposeRecorder(ref gcUsedMemoryRecorder);
+
+        DisposeRecorder(ref physics2DRecorder);
+
+        if (hudBackground != null)
+            Destroy(hudBackground);
+    }
+
+    private void DisposeRecorder(
+        ref ProfilerRecorder recorder)
+    {
+        if (recorder.Valid)
+            recorder.Dispose();
+
+        recorder = default;
     }
 }
