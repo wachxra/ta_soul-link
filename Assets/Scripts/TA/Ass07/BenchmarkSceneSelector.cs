@@ -69,6 +69,11 @@ public class BenchmarkSceneSelector : MonoBehaviour
     [SerializeField] private Vector3 dynamicWorkloadOffset = new Vector3(10f, 0f, 0f);
     [SerializeField, Min(0)] private int dynamicMaxLevel = 0;
     private readonly List<GameObject> dynamicInstances = new List<GameObject>();
+    [Header("Spirit Spawn Benchmark (Scene C)")]
+    [SerializeField] private bool useSpiritSpawnBenchmark = false;
+    public bool SpiritSpawnBenchmarkActive => useSpiritSpawnBenchmark && SceneManager.GetActiveScene().name == sceneC;
+    public int SpiritSpawnCount => Mathf.Max(1, currentWorkloadLevel);
+    public bool IsEnteringWorkloadLevel => enteringWorkloadLevel;
     private int currentWorkloadLevel;
     private bool enteringWorkloadLevel;
     private string workloadLevelInput = "";
@@ -246,6 +251,13 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void SetWorkloadLevel(int target)
     {
+        if (SpiritSpawnBenchmarkActive)
+        {
+            currentWorkloadLevel = Mathf.Clamp(target, 1, dynamicMaxLevel > 0 ? dynamicMaxLevel : int.MaxValue);
+            ResetPerformance();
+            UpdateHUDText();
+            return;
+        }
         if (target == currentWorkloadLevel) return;
         if (reducedWorkload) RestoreWorkload();
         if (useDynamicWorkload)
@@ -274,13 +286,13 @@ public class BenchmarkSceneSelector : MonoBehaviour
     private void ConfirmWorkloadInput()
     {
         int target;
-        int maximum = useDynamicWorkload ? (dynamicMaxLevel > 0 ? dynamicMaxLevel : int.MaxValue) : workloadLevels.Length;
-        if (!int.TryParse(workloadLevelInput, out target) || target < 0 || target > maximum)
+        int maximum = (SpiritSpawnBenchmarkActive || useDynamicWorkload) ? (dynamicMaxLevel > 0 ? dynamicMaxLevel : int.MaxValue) : workloadLevels.Length;
+        if (!int.TryParse(workloadLevelInput, out target) || target < (SpiritSpawnBenchmarkActive ? 1 : 0) || target > maximum)
         {
-            workloadInputError = "Enter a whole number from 0 to " + maximum;
+            workloadInputError = "Enter a whole number from " + (SpiritSpawnBenchmarkActive ? 1 : 0) + " to " + maximum;
             return;
         }
-        if (useDynamicWorkload && target > currentWorkloadLevel && dynamicWorkloadTemplate == null)
+        if (!SpiritSpawnBenchmarkActive && useDynamicWorkload && target > currentWorkloadLevel && dynamicWorkloadTemplate == null)
         {
             workloadInputError = "Assign a Dynamic Workload Template first.";
             return;
@@ -295,7 +307,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
         float width = Mathf.Min(420f, Screen.width - 20f);
         Rect rect = new Rect((Screen.width - width) / 2f, (Screen.height - 180f) / 2f, width, 180f);
         GUI.Box(rect, "SET WORKLOAD LEVEL");
-        GUI.Label(new Rect(rect.x + 15, rect.y + 30, width - 30, 25), "Total additional workload groups:");
+        GUI.Label(new Rect(rect.x + 15, rect.y + 30, width - 30, 25), SpiritSpawnBenchmarkActive ? "Total spirits per F switch (including player):" : "Total additional workload groups:");
         GUI.SetNextControlName("BenchmarkWorkloadInput");
         workloadLevelInput = GUI.TextField(new Rect(rect.x + 15, rect.y + 58, width - 30, 28), workloadLevelInput, 10);
         if (focusWorkloadInput && Event.current.type == EventType.Repaint)
@@ -318,6 +330,13 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void InitializeWorkloadLevels()
     {
+        if (SpiritSpawnBenchmarkActive)
+        {
+            foreach (GameObject root in workloadLevels)
+                if (root != null && !transform.IsChildOf(root.transform)) root.SetActive(false);
+            currentWorkloadLevel = Mathf.Clamp(startingWorkloadLevel, 1, dynamicMaxLevel > 0 ? dynamicMaxLevel : int.MaxValue);
+            return;
+        }
         if (useDynamicWorkload)
         {
             foreach (GameObject root in workloadLevels)
@@ -345,6 +364,12 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void ChangeWorkloadLevel(int step)
     {
+        if (SpiritSpawnBenchmarkActive)
+        {
+            if (step > 0 && currentWorkloadLevel == int.MaxValue) return;
+            SetWorkloadLevel(currentWorkloadLevel + step);
+            return;
+        }
         if (useDynamicWorkload)
         {
             if (step < 0 && dynamicInstances.Count == 0) return;
@@ -970,7 +995,8 @@ public class BenchmarkSceneSelector : MonoBehaviour
             workloadStatus
         );
 
-        AppendStat("Dynamic Workload", ToggleStatus(useDynamicWorkload));
+        AppendStat("Dynamic Workload", ToggleStatus(useDynamicWorkload && !SpiritSpawnBenchmarkActive));
+        if (SpiritSpawnBenchmarkActive) AppendStat("Spirit Spawn Mode", "ON (next F switch)");
         AppendStat("VSync", ToggleStatus(QualitySettings.vSyncCount > 0));
         AppendStat("FPS Limit", Application.targetFrameRate > 0
             ? Application.targetFrameRate.ToString() : "OFF (Unlimited request)");
@@ -984,7 +1010,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
         textBuilder.AppendLine();
 
         textBuilder.AppendLine("<color=#8AB4F8><b>WORKLOAD LEVEL</b></color>");
-        string maximumLevel = useDynamicWorkload
+        string maximumLevel = (SpiritSpawnBenchmarkActive || useDynamicWorkload)
             ? (dynamicMaxLevel == 0 ? "Unlimited" : dynamicMaxLevel.ToString())
             : workloadLevels.Length.ToString();
         textBuilder.AppendLine("<size=" + Mathf.Max(fontSize + 8, 24) + "><color=#FACC15><b>" +
@@ -1112,6 +1138,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
         textBuilder.AppendLine("-: Decrease Workload Level");
         textBuilder.AppendLine("+: Increase Workload Level");
         textBuilder.AppendLine(".: Set Workload Level");
+        if (SpiritSpawnBenchmarkActive) textBuilder.AppendLine("F: Spawn / Destroy configured spirits");
 
         hudText = textBuilder.ToString();
     }
@@ -1234,7 +1261,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
         }
         float scale = Mathf.Clamp(Screen.height / 1080f, 0.5f, 2f);
         workloadLevelStyle.fontSize = Mathf.RoundToInt(workloadLevelFontSize * scale);
-        string maximum = useDynamicWorkload
+        string maximum = (SpiritSpawnBenchmarkActive || useDynamicWorkload)
             ? (dynamicMaxLevel > 0 ? dynamicMaxLevel.ToString() : "Unlimited")
             : workloadLevels.Length.ToString();
         GUIContent label = new GUIContent("Workload Level: " + currentWorkloadLevel + " / " + maximum);
