@@ -48223,6 +48223,7 @@ GameObject:
   m_Component:
   - component: {fileID: 1415221119}
   - component: {fileID: 1415221118}
+  - component: {fileID: 1415221120}
   m_Layer: 0
   m_Name: TA_Manager
   m_TagString: Untagged
@@ -48246,6 +48247,7 @@ MonoBehaviour:
   sceneB: SceneB
   sceneC: SceneC
   sceneD: SceneD
+  normalScene: NormalScene
 --- !u!4 &1415221119
 Transform:
   m_ObjectHideFlags: 0
@@ -48261,6 +48263,18 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &1415221120
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1415221117}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a9ad932816af3aa40b778d6b61fdb38a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BenchmarkSettings
 --- !u!4 &1415842226 stripped
 Transform:
   m_CorrespondingSourceObject: {fileID: 6499780194310390847, guid: 8573864477bd2dc44b99bff3d6441181, type: 3}
