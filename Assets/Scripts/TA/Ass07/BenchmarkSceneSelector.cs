@@ -70,6 +70,10 @@ public class BenchmarkSceneSelector : MonoBehaviour
     [SerializeField, Min(0)] private int dynamicMaxLevel = 0;
     private readonly List<GameObject> dynamicInstances = new List<GameObject>();
     private int currentWorkloadLevel;
+    private bool enteringWorkloadLevel;
+    private string workloadLevelInput = "";
+    private string workloadInputError = "";
+    private bool focusWorkloadInput;
 
     [Header("Benchmark HUD")]
     [SerializeField] private bool showHUD = true;
@@ -186,6 +190,15 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void HandleInput()
     {
+        if (enteringWorkloadLevel) return;
+        if (Input.GetKeyDown(KeyCode.Period) || Input.GetKeyDown(KeyCode.KeypadPeriod))
+        {
+            enteringWorkloadLevel = true;
+            workloadLevelInput = currentWorkloadLevel.ToString();
+            workloadInputError = "";
+            focusWorkloadInput = true;
+            return;
+        }
         if (Input.GetKeyDown(KeyCode.F1))
             LoadScene(sceneA);
 
@@ -225,12 +238,82 @@ public class BenchmarkSceneSelector : MonoBehaviour
         {
             ResetPerformance();
         }
-        else if (Input.GetKeyDown(KeyCode.Alpha1) ||
-                 Input.GetKeyDown(KeyCode.Keypad1))
+        else if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus))
             ChangeWorkloadLevel(-1);
-        else if (Input.GetKeyDown(KeyCode.Alpha2) ||
-                 Input.GetKeyDown(KeyCode.Keypad2))
+        else if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.Plus) || Input.GetKeyDown(KeyCode.KeypadPlus))
             ChangeWorkloadLevel(1);
+    }
+
+    private void SetWorkloadLevel(int target)
+    {
+        if (target == currentWorkloadLevel) return;
+        if (reducedWorkload) RestoreWorkload();
+        if (useDynamicWorkload)
+        {
+            while (dynamicInstances.Count < target)
+                if (!AddDynamicLevel()) break;
+            while (dynamicInstances.Count > target)
+            {
+                int last = dynamicInstances.Count - 1;
+                GameObject instance = dynamicInstances[last];
+                dynamicInstances.RemoveAt(last);
+                if (instance != null) { instance.SetActive(false); Destroy(instance); }
+            }
+            currentWorkloadLevel = dynamicInstances.Count;
+        }
+        else
+        {
+            currentWorkloadLevel = Mathf.Clamp(target, 0, workloadLevels.Length);
+            ApplyWorkloadLevel();
+        }
+        CollectWorkloadTargets();
+        RefreshBenchmarkVisuals();
+        ResetPerformance();
+    }
+
+    private void ConfirmWorkloadInput()
+    {
+        int target;
+        int maximum = useDynamicWorkload ? (dynamicMaxLevel > 0 ? dynamicMaxLevel : int.MaxValue) : workloadLevels.Length;
+        if (!int.TryParse(workloadLevelInput, out target) || target < 0 || target > maximum)
+        {
+            workloadInputError = "Enter a whole number from 0 to " + maximum;
+            return;
+        }
+        if (useDynamicWorkload && target > currentWorkloadLevel && dynamicWorkloadTemplate == null)
+        {
+            workloadInputError = "Assign a Dynamic Workload Template first.";
+            return;
+        }
+        enteringWorkloadLevel = false;
+        SetWorkloadLevel(target);
+    }
+
+    private void DrawWorkloadInput()
+    {
+        if (!enteringWorkloadLevel) return;
+        float width = Mathf.Min(420f, Screen.width - 20f);
+        Rect rect = new Rect((Screen.width - width) / 2f, (Screen.height - 180f) / 2f, width, 180f);
+        GUI.Box(rect, "SET WORKLOAD LEVEL");
+        GUI.Label(new Rect(rect.x + 15, rect.y + 30, width - 30, 25), "Total additional workload groups:");
+        GUI.SetNextControlName("BenchmarkWorkloadInput");
+        workloadLevelInput = GUI.TextField(new Rect(rect.x + 15, rect.y + 58, width - 30, 28), workloadLevelInput, 10);
+        if (focusWorkloadInput && Event.current.type == EventType.Repaint)
+        {
+            GUI.FocusControl("BenchmarkWorkloadInput");
+            focusWorkloadInput = false;
+        }
+        bool confirm = GUI.Button(new Rect(rect.x + 15, rect.y + 95, (width - 40) / 2, 30), "Apply (Enter)");
+        bool cancel = GUI.Button(new Rect(rect.x + width / 2 + 5, rect.y + 95, (width - 40) / 2, 30), "Cancel (Esc)");
+        Event e = Event.current;
+        if (e.type == EventType.KeyDown)
+        {
+            if (e.keyCode == KeyCode.Return || e.keyCode == KeyCode.KeypadEnter) { confirm = true; e.Use(); }
+            else if (e.keyCode == KeyCode.Escape) { cancel = true; e.Use(); }
+        }
+        GUI.Label(new Rect(rect.x + 15, rect.y + 132, width - 30, 40), workloadInputError);
+        if (cancel) enteringWorkloadLevel = false;
+        else if (confirm) ConfirmWorkloadInput();
     }
 
     private void InitializeWorkloadLevels()
@@ -1026,8 +1109,9 @@ public class BenchmarkSceneSelector : MonoBehaviour
         textBuilder.AppendLine("F9: Benchmark HUD [" + ToggleStatus(showHUD) + "]");
         textBuilder.AppendLine("F10: Normal Scene (" + normalScene + ")");
         textBuilder.AppendLine("F11: Reset Peak Frame Time");
-        textBuilder.AppendLine("1: Decrease Workload Level");
-        textBuilder.AppendLine("2: Increase Workload Level");
+        textBuilder.AppendLine("-: Decrease Workload Level");
+        textBuilder.AppendLine("+: Increase Workload Level");
+        textBuilder.AppendLine(".: Set Workload Level");
 
         hudText = textBuilder.ToString();
     }
@@ -1077,7 +1161,10 @@ public class BenchmarkSceneSelector : MonoBehaviour
     private void OnGUI()
     {
         if (!showHUD)
+        {
+            DrawWorkloadInput();
             return;
+        }
 
         InitializeHUD();
         DrawWorkloadLevelHUD();
@@ -1132,6 +1219,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
         );
 
         GUI.matrix = previousMatrix;
+        DrawWorkloadInput();
     }
 
     private void DrawWorkloadLevelHUD()
