@@ -86,6 +86,12 @@ public class BenchmarkSceneSelector : MonoBehaviour
     [SerializeField, Min(250f)]
     private float hudWidth = 380f;
 
+    [Header("Workload Level HUD")]
+    [SerializeField] private bool showWorkloadLevelHUD = true;
+    [SerializeField, Min(10)] private int workloadLevelFontSize = 24;
+    [SerializeField] private Vector2 workloadLevelMargin = new Vector2(12f, 12f);
+    private GUIStyle workloadLevelStyle;
+
     private bool reducedWorkload;
 
     private readonly List<GameObject> targetObjects =
@@ -882,8 +888,6 @@ public class BenchmarkSceneSelector : MonoBehaviour
         );
 
         AppendStat("Dynamic Workload", ToggleStatus(useDynamicWorkload));
-        AppendStat("Workload Level", currentWorkloadLevel + " / " +
-            (useDynamicWorkload ? (dynamicMaxLevel == 0 ? "Unlimited" : dynamicMaxLevel.ToString()) : workloadLevels.Length.ToString()));
         AppendStat("VSync", ToggleStatus(QualitySettings.vSyncCount > 0));
         AppendStat("FPS Limit", Application.targetFrameRate > 0
             ? Application.targetFrameRate.ToString() : "OFF (Unlimited request)");
@@ -894,6 +898,14 @@ public class BenchmarkSceneSelector : MonoBehaviour
             targetComponents.Count + " Components"
         );
 
+        textBuilder.AppendLine();
+
+        textBuilder.AppendLine("<color=#8AB4F8><b>WORKLOAD LEVEL</b></color>");
+        string maximumLevel = useDynamicWorkload
+            ? (dynamicMaxLevel == 0 ? "Unlimited" : dynamicMaxLevel.ToString())
+            : workloadLevels.Length.ToString();
+        textBuilder.AppendLine("<size=" + Mathf.Max(fontSize + 8, 24) + "><color=#FACC15><b>" +
+            currentWorkloadLevel + " / " + maximumLevel + "</b></color></size>");
         textBuilder.AppendLine();
 
         textBuilder.AppendLine(
@@ -1068,6 +1080,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
             return;
 
         InitializeHUD();
+        DrawWorkloadLevelHUD();
 
         float scale = Mathf.Clamp(
             Screen.height / 1080f,
@@ -1119,6 +1132,31 @@ public class BenchmarkSceneSelector : MonoBehaviour
         );
 
         GUI.matrix = previousMatrix;
+    }
+
+    private void DrawWorkloadLevelHUD()
+    {
+        if (!showWorkloadLevelHUD) return;
+        if (workloadLevelStyle == null)
+        {
+            workloadLevelStyle = new GUIStyle(GUI.skin.label);
+            workloadLevelStyle.alignment = TextAnchor.MiddleCenter;
+            workloadLevelStyle.fontStyle = FontStyle.Bold;
+            workloadLevelStyle.normal.textColor = Color.white;
+        }
+        float scale = Mathf.Clamp(Screen.height / 1080f, 0.5f, 2f);
+        workloadLevelStyle.fontSize = Mathf.RoundToInt(workloadLevelFontSize * scale);
+        string maximum = useDynamicWorkload
+            ? (dynamicMaxLevel > 0 ? dynamicMaxLevel.ToString() : "Unlimited")
+            : workloadLevels.Length.ToString();
+        GUIContent label = new GUIContent("Workload Level: " + currentWorkloadLevel + " / " + maximum);
+        Vector2 size = workloadLevelStyle.CalcSize(label);
+        float width = size.x + 24f * scale;
+        float height = size.y + 16f * scale;
+        Rect rect = new Rect(Mathf.Max(0f, Screen.width - width - workloadLevelMargin.x * scale),
+            Mathf.Max(0f, workloadLevelMargin.y * scale), width, height);
+        GUI.DrawTexture(rect, hudBackground);
+        GUI.Label(rect, label, workloadLevelStyle);
     }
 
     private void OnDestroy()

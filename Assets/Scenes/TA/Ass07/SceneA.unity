@@ -134699,7 +134699,7 @@ MonoBehaviour:
   useDynamicWorkload: 1
   dynamicWorkloadTemplate: {fileID: 937848138}
   dynamicWorkloadParent: {fileID: 1042236496}
-  dynamicWorkloadOffset: {x: 1, y: 1, z: 0}
+  dynamicWorkloadOffset: {x: 0, y: 0, z: 0}
   dynamicMaxLevel: 0
   showHUD: 1
   refreshInterval: 0.5
