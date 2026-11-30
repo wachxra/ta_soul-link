@@ -60,6 +60,17 @@ public class BenchmarkSceneSelector : MonoBehaviour
     private WorkloadGroup[] workloadGroups =
         new WorkloadGroup[0];
 
+    [Header("Scalable Workload")]
+    [SerializeField] private GameObject[] workloadLevels = new GameObject[0];
+    [SerializeField, Min(0)] private int startingWorkloadLevel = 0;
+    [SerializeField] private bool useDynamicWorkload = false;
+    [SerializeField] private GameObject dynamicWorkloadTemplate;
+    [SerializeField] private Transform dynamicWorkloadParent;
+    [SerializeField] private Vector3 dynamicWorkloadOffset = new Vector3(10f, 0f, 0f);
+    [SerializeField, Min(0)] private int dynamicMaxLevel = 0;
+    private readonly List<GameObject> dynamicInstances = new List<GameObject>();
+    private int currentWorkloadLevel;
+
     [Header("Benchmark HUD")]
     [SerializeField] private bool showHUD = true;
 
@@ -144,12 +155,14 @@ public class BenchmarkSceneSelector : MonoBehaviour
         if (unlimitedFPS)
             Application.targetFrameRate = -1;
 
+        InitializeWorkloadLevels();
         SetResolution(normalWidth, normalHeight);
     }
 
     private void Start()
     {
         CollectWorkloadTargets();
+        RefreshBenchmarkVisuals();
 
         StartProfilerRecorders();
 
@@ -205,6 +218,125 @@ public class BenchmarkSceneSelector : MonoBehaviour
         else if (Input.GetKeyDown(KeyCode.F11))
         {
             ResetPerformance();
+        }
+        else if (Input.GetKeyDown(KeyCode.Alpha1) ||
+                 Input.GetKeyDown(KeyCode.Keypad1))
+            ChangeWorkloadLevel(-1);
+        else if (Input.GetKeyDown(KeyCode.Alpha2) ||
+                 Input.GetKeyDown(KeyCode.Keypad2))
+            ChangeWorkloadLevel(1);
+    }
+
+    private void InitializeWorkloadLevels()
+    {
+        if (useDynamicWorkload)
+        {
+            foreach (GameObject root in workloadLevels)
+                if (root != null && !transform.IsChildOf(root.transform)) root.SetActive(false);
+            currentWorkloadLevel = 0;
+            int start = dynamicMaxLevel > 0 ? Mathf.Min(startingWorkloadLevel, dynamicMaxLevel) : startingWorkloadLevel;
+            for (int i = 0; i < start; i++) if (!AddDynamicLevel()) break;
+            return;
+        }
+        var validLevels = new List<GameObject>();
+        var seen = new HashSet<GameObject>();
+        foreach (GameObject root in workloadLevels)
+        {
+            if (root == null || transform.IsChildOf(root.transform) || !seen.Add(root))
+            {
+                Debug.LogWarning("Benchmark: invalid or duplicate workload level.");
+                continue;
+            }
+            validLevels.Add(root);
+        }
+        workloadLevels = validLevels.ToArray();
+        currentWorkloadLevel = Mathf.Clamp(startingWorkloadLevel, 0, workloadLevels.Length);
+        ApplyWorkloadLevel();
+    }
+
+    private void ChangeWorkloadLevel(int step)
+    {
+        if (useDynamicWorkload)
+        {
+            if (step < 0 && dynamicInstances.Count == 0) return;
+            if (step > 0 && dynamicMaxLevel > 0 && currentWorkloadLevel >= dynamicMaxLevel) return;
+            if (reducedWorkload) RestoreWorkload();
+            if (step > 0) { if (!AddDynamicLevel()) return; }
+            else
+            {
+                int last = dynamicInstances.Count - 1;
+                GameObject instance = dynamicInstances[last];
+                dynamicInstances.RemoveAt(last);
+                if (instance != null) { instance.SetActive(false); Destroy(instance); }
+                currentWorkloadLevel = dynamicInstances.Count;
+            }
+            CollectWorkloadTargets();
+            RefreshBenchmarkVisuals();
+            ResetPerformance();
+            return;
+        }
+        if (workloadLevels.Length == 0)
+        {
+            Debug.LogWarning("Benchmark: assign Workload Levels in Inspector for this scene.");
+            return;
+        }
+        int next = Mathf.Clamp(currentWorkloadLevel + step, 0, workloadLevels.Length);
+        if (next == currentWorkloadLevel)
+        {
+            Debug.Log("Benchmark: workload level limit reached: " + currentWorkloadLevel);
+            return;
+        }
+
+        if (reducedWorkload)
+            RestoreWorkload();
+
+        currentWorkloadLevel = next;
+        ApplyWorkloadLevel();
+        CollectWorkloadTargets();
+        RefreshBenchmarkVisuals();
+        ResetPerformance();
+        Debug.Log($"Benchmark Workload Level: {currentWorkloadLevel}/{workloadLevels.Length}");
+    }
+
+    private bool AddDynamicLevel()
+    {
+        if (dynamicWorkloadTemplate == null || transform.IsChildOf(dynamicWorkloadTemplate.transform) ||
+            (dynamicWorkloadParent != null && !dynamicWorkloadParent.gameObject.activeInHierarchy))
+        {
+            Debug.LogWarning("Benchmark: assign a valid template and active parent.");
+            return false;
+        }
+        int level = dynamicInstances.Count + 1;
+        GameObject instance = Instantiate(dynamicWorkloadTemplate,
+            dynamicWorkloadTemplate.transform.position + dynamicWorkloadOffset * level,
+            dynamicWorkloadTemplate.transform.rotation, dynamicWorkloadParent);
+        instance.name = "Dynamic_Workload_" + level;
+        instance.SetActive(true);
+        dynamicInstances.Add(instance);
+        currentWorkloadLevel = dynamicInstances.Count;
+        return true;
+    }
+
+    private void RefreshBenchmarkVisuals()
+    {
+        if (SceneManager.GetActiveScene().name != sceneA) return;
+        foreach (SpiritSceneManager manager in FindObjectsByType<SpiritSceneManager>(FindObjectsSortMode.None))
+            manager.RefreshSceneObjects();
+    }
+
+    private void ApplyWorkloadLevel()
+    {
+        for (int i = 0; i < workloadLevels.Length; i++)
+        {
+            GameObject target = workloadLevels[i];
+            if (target == null || transform.IsChildOf(target.transform))
+                continue;
+
+            bool active = i < currentWorkloadLevel;
+            if (target.activeSelf != active)
+                target.SetActive(active);
+            if (active && !target.activeInHierarchy)
+                Debug.LogWarning("Benchmark: parent is inactive for " + target.name);
         }
     }
 
@@ -749,6 +881,13 @@ public class BenchmarkSceneSelector : MonoBehaviour
             workloadStatus
         );
 
+        AppendStat("Dynamic Workload", ToggleStatus(useDynamicWorkload));
+        AppendStat("Workload Level", currentWorkloadLevel + " / " +
+            (useDynamicWorkload ? (dynamicMaxLevel == 0 ? "Unlimited" : dynamicMaxLevel.ToString()) : workloadLevels.Length.ToString()));
+        AppendStat("VSync", ToggleStatus(QualitySettings.vSyncCount > 0));
+        AppendStat("FPS Limit", Application.targetFrameRate > 0
+            ? Application.targetFrameRate.ToString() : "OFF (Unlimited request)");
+
         AppendStat(
             "Targets",
             targetObjects.Count + " Objects / " +
@@ -862,35 +1001,28 @@ public class BenchmarkSceneSelector : MonoBehaviour
             "<color=#8AB4F8><b>CONTROLS</b></color>"
         );
 
-        textBuilder.AppendLine(
-            "F1-F4 : Select Scene"
-        );
-
-        textBuilder.AppendLine(
-            "F5 : Reset Scene"
-        );
-
-        textBuilder.AppendLine(
-            "F6 / F7 : Resolution"
-        );
-
-        textBuilder.AppendLine(
-            "F8 : Toggle Workload"
-        );
-
-        textBuilder.AppendLine(
-            "F9 : Toggle HUD"
-        );
-
-        textBuilder.AppendLine(
-            "F10 : Normal Scene"
-        );
-
-        textBuilder.AppendLine(
-            "F11 : Reset Peak"
-        );
+        textBuilder.AppendLine("F1: Scene A (" + sceneA + ")");
+        textBuilder.AppendLine("F2: Scene B (" + sceneB + ")");
+        textBuilder.AppendLine("F3: Scene C (" + sceneC + ")");
+        textBuilder.AppendLine("F4: Scene D (" + sceneD + ")");
+        textBuilder.AppendLine("F5: Reset Current Scene");
+        textBuilder.AppendLine($"F6: Resolution {normalWidth} x {normalHeight}");
+        textBuilder.AppendLine($"F7: Resolution {reducedWidth} x {reducedHeight}");
+        textBuilder.AppendLine("F8: Reduce Workload [" +
+            (targetObjects.Count == 0 && targetComponents.Count == 0
+                ? "N/A" : ToggleStatus(reducedWorkload)) + "]");
+        textBuilder.AppendLine("F9: Benchmark HUD [" + ToggleStatus(showHUD) + "]");
+        textBuilder.AppendLine("F10: Normal Scene (" + normalScene + ")");
+        textBuilder.AppendLine("F11: Reset Peak Frame Time");
+        textBuilder.AppendLine("1: Decrease Workload Level");
+        textBuilder.AppendLine("2: Increase Workload Level");
 
         hudText = textBuilder.ToString();
+    }
+
+    private string ToggleStatus(bool enabled)
+    {
+        return enabled ? "<color=#86EFAC>ON</color>" : "<color=#F87171>OFF</color>";
     }
 
     private void InitializeHUD()
@@ -957,6 +1089,11 @@ public class BenchmarkSceneSelector : MonoBehaviour
                 content,
                 hudWidth - 24f
             ) + 24f;
+
+        float fit = Mathf.Min(scale,
+            Screen.height / (height + Mathf.Max(0f, hudPosition.y) + 10f),
+            Screen.width / (hudWidth + Mathf.Max(0f, hudPosition.x) + 10f));
+        GUI.matrix = Matrix4x4.Scale(new Vector3(fit, fit, 1f));
 
         Rect backgroundRect = new Rect(
             hudPosition.x,
