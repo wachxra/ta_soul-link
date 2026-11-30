@@ -4,10 +4,11 @@ using UnityEngine.SceneManagement;
 public class BenchmarkSceneSelector : MonoBehaviour
 {
     [Header("Benchmark Scenes")]
-    [SerializeField] private string sceneA = "A";
-    [SerializeField] private string sceneB = "B";
-    [SerializeField] private string sceneC = "C";
-    [SerializeField] private string sceneD = "D";
+    [SerializeField] private string sceneA = "SceneA";
+    [SerializeField] private string sceneB = "SceneB";
+    [SerializeField] private string sceneC = "SceneC";
+    [SerializeField] private string sceneD = "SceneD";
+    [SerializeField] private string normalScene = "NormalScene";
 
     private void Update()
     {
@@ -22,6 +23,9 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
         else if (Input.GetKeyDown(KeyCode.F4))
             LoadScene(sceneD);
+
+        else if (Input.GetKeyDown(KeyCode.F10))
+            LoadScene(normalScene);
 
         else if (Input.GetKeyDown(KeyCode.F5))
             LoadScene(SceneManager.GetActiveScene().name);
