@@ -123,6 +123,10 @@ public class BenchmarkSceneSelector : MonoBehaviour
     private float fps;
     private float frameTime;
     private float maxFrameTime;
+    private float minFrameTime = float.PositiveInfinity;
+    private double totalMeasuredSeconds;
+    private long measuredFrames;
+    private bool skipNextPerformanceSample;
 
     private double cpuFrameTime = -1;
     private double cpuMainThreadTime = -1;
@@ -841,6 +845,12 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void UpdatePerformance()
     {
+        if (skipNextPerformanceSample)
+        {
+            skipNextPerformanceSample = false;
+            return;
+        }
+
         float delta = Time.unscaledDeltaTime;
 
         if (delta <= 0f)
@@ -850,6 +860,9 @@ public class BenchmarkSceneSelector : MonoBehaviour
         frameCount++;
 
         float currentFrameTime = delta * 1000f;
+        totalMeasuredSeconds += delta;
+        measuredFrames++;
+        minFrameTime = Mathf.Min(minFrameTime, currentFrameTime);
 
         if (currentFrameTime > maxFrameTime)
             maxFrameTime = currentFrameTime;
@@ -884,6 +897,10 @@ public class BenchmarkSceneSelector : MonoBehaviour
         fps = 0f;
         frameTime = 0f;
         maxFrameTime = 0f;
+        minFrameTime = float.PositiveInfinity;
+        totalMeasuredSeconds = 0.0;
+        measuredFrames = 0;
+        skipNextPerformanceSample = true;
 
         cpuFrameTime = -1;
         cpuMainThreadTime = -1;
@@ -1028,6 +1045,13 @@ public class BenchmarkSceneSelector : MonoBehaviour
             "</color>"
         );
 
+        AppendStat("Average FPS", measuredFrames > 0
+            ? (measuredFrames / totalMeasuredSeconds).ToString("F2") : "N/A");
+        AppendStat("Max FPS", measuredFrames > 0
+            ? (1000.0 / minFrameTime).ToString("F2") : "N/A");
+        AppendStat("Min FPS", measuredFrames > 0
+            ? (1000.0 / maxFrameTime).ToString("F2") : "N/A");
+
         AppendStat(
             "Frame Time",
             FormatTime(frameTime)
@@ -1035,9 +1059,15 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
         AppendStat(
             "Max Frame Time",
-            FormatTime(maxFrameTime)
+            FormatTime(measuredFrames > 0 ? maxFrameTime : -1)
         );
 
+        textBuilder.AppendLine();
+
+        AppendStat("Average Frame Time", FormatTime(measuredFrames > 0
+            ? totalMeasuredSeconds * 1000.0 / measuredFrames : -1));
+        AppendStat("Min Frame Time", FormatTime(measuredFrames > 0 ? minFrameTime : -1));
+        AppendStat("Measurement Time", totalMeasuredSeconds.ToString("F1") + " s");
         textBuilder.AppendLine();
 
         textBuilder.AppendLine(
@@ -1134,7 +1164,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
                 ? "N/A" : ToggleStatus(reducedWorkload)) + "]");
         textBuilder.AppendLine("F9: Benchmark HUD [" + ToggleStatus(showHUD) + "]");
         textBuilder.AppendLine("F10: Normal Scene (" + normalScene + ")");
-        textBuilder.AppendLine("F11: Reset Peak Frame Time");
+        textBuilder.AppendLine("F11: Reset Performance Statistics");
         textBuilder.AppendLine("-: Decrease Workload Level");
         textBuilder.AppendLine("+: Increase Workload Level");
         textBuilder.AppendLine(".: Set Workload Level");
