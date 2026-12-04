@@ -30,6 +30,21 @@ public class SpiritSceneManager : MonoBehaviour
     [Header("Final Optimization")]
     [SerializeField] private bool optimizeVisualUpdates = true;
     [SerializeField] private bool prewarmGlowLights = true;
+    [Header("Camera Visual Culling (Final)")]
+    [SerializeField] private bool useCameraCulling = true;
+    [SerializeField, Min(0f)] private float cameraPadding = 3f;
+    [SerializeField, Min(1f)] private float chunkSize = 10f;
+    [SerializeField] private int totalDarkRenderers;
+    [SerializeField] private int updatedDarkRenderers;
+    private readonly Dictionary<Vector2Int, List<SpriteRenderer>> darkChunks = new Dictionary<Vector2Int, List<SpriteRenderer>>();
+    private readonly List<SpriteRenderer> dynamicDarkSprites = new List<SpriteRenderer>();
+    private HashSet<SpriteRenderer> previousVisible = new HashSet<SpriteRenderer>();
+    private HashSet<SpriteRenderer> currentVisible = new HashSet<SpriteRenderer>();
+    private readonly HashSet<TilemapRenderer> previousTiles = new HashSet<TilemapRenderer>();
+    private bool firstCullFrame = true;
+    private bool firstTileFrame = true;
+    private float indexedChunkSize = 10f;
+    private static readonly ProfilerMarker CullMarker = new ProfilerMarker("SoulLink.Spirit.CameraCulling");
     private readonly List<SpriteRenderer> darkSprites = new List<SpriteRenderer>();
     private readonly List<SpriteRenderer> restoreSprites = new List<SpriteRenderer>();
     private readonly List<SpriteRenderer> glowSprites = new List<SpriteRenderer>();
@@ -83,13 +98,23 @@ public class SpiritSceneManager : MonoBehaviour
                 {
                     float gray = (1f - darkness) * 0.5f;
                     float step = colorTransitionSpeed * Time.deltaTime;
-                    foreach (var sr in darkSprites)
+                    Bounds cameraBounds = default(Bounds);
+                    bool cull = useCameraCulling && TryGetCameraBounds(out cameraBounds);
+                    if (cull)
                     {
-                        if (sr == null) continue;
-                        Color old = sr.color;
-                        Color target = new Color(gray, gray, gray, originalColors[sr].a);
-                        Color next = Color.Lerp(old, target, step);
-                        if (!old.Equals(next)) sr.color = next;
+                        using (CullMarker.Auto()) UpdateVisibleDarkSprites(cameraBounds, gray, step);
+                    }
+                    else
+                    {
+                        updatedDarkRenderers = 0;
+                        previousVisible.Clear();
+                        firstCullFrame = true;
+                        foreach (var sr in darkSprites)
+                        {
+                            if (sr == null) continue;
+                            ApplyDarkColor(sr, gray, step);
+                            updatedDarkRenderers++;
+                        }
                     }
                     foreach (var sr in restoreSprites)
                     {
@@ -103,10 +128,18 @@ public class SpiritSceneManager : MonoBehaviour
                     foreach (var pair in tileMaterials)
                     {
                         if (pair.Key == null || pair.Value == null) continue;
+                        if (cull && !IntersectsXY(pair.Key.bounds, cameraBounds))
+                        {
+                            previousTiles.Remove(pair.Key);
+                            continue;
+                        }
+                        bool entering = cull && previousTiles.Add(pair.Key) && !firstTileFrame;
                         Color old = pair.Value.color;
-                        Color next = Color.Lerp(old, new Color(gray, gray, gray, old.a), step);
+                        Color next = Color.Lerp(old, new Color(gray, gray, gray, old.a), entering ? 1f : step);
                         if (!old.Equals(next)) pair.Value.color = next;
                     }
+                    firstTileFrame = !cull;
+                    if (!cull) previousTiles.Clear();
                     return;
                 }
 
@@ -152,9 +185,93 @@ public class SpiritSceneManager : MonoBehaviour
             }
     }
 
+    private void BuildDarkChunks()
+    {
+        indexedChunkSize = Mathf.Max(1f, chunkSize);
+        totalDarkRenderers = darkSprites.Count;
+        foreach (var sr in darkSprites)
+        {
+            if (sr == null) continue;
+            Bounds b = sr.bounds;
+            Vector2Int lo = Cell(b.min), hi = Cell(b.max);
+            if (!sr.gameObject.isStatic || (long)(hi.x - lo.x + 1) * (hi.y - lo.y + 1) > 64)
+            {
+                dynamicDarkSprites.Add(sr);
+                continue;
+            }
+            for (int x = lo.x; x <= hi.x; x++)
+                for (int y = lo.y; y <= hi.y; y++)
+                {
+                    var key = new Vector2Int(x, y);
+                    if (!darkChunks.TryGetValue(key, out var list))
+                        darkChunks.Add(key, list = new List<SpriteRenderer>());
+                    list.Add(sr);
+                }
+        }
+    }
+
+    private Vector2Int Cell(Vector3 p) => new Vector2Int(Mathf.FloorToInt(p.x / indexedChunkSize), Mathf.FloorToInt(p.y / indexedChunkSize));
+
+    private bool TryGetCameraBounds(out Bounds bounds)
+    {
+        bounds = default(Bounds);
+        if (mainCamera == null || !mainCamera.orthographic ||
+            Mathf.Abs(Vector3.Dot(mainCamera.transform.forward, Vector3.forward)) < 0.9999f) return false;
+        float h = mainCamera.orthographicSize;
+        float w = h * mainCamera.aspect;
+        Vector3 r = mainCamera.transform.right, u = mainCamera.transform.up;
+        float pad = Mathf.Max(0f, cameraPadding);
+        bounds = new Bounds(mainCamera.transform.position, new Vector3(
+            2f * (Mathf.Abs(r.x) * w + Mathf.Abs(u.x) * h + pad),
+            2f * (Mathf.Abs(r.y) * w + Mathf.Abs(u.y) * h + pad), 1f));
+        return true;
+    }
+
+    private static bool IntersectsXY(Bounds a, Bounds b) =>
+        a.min.x <= b.max.x && a.max.x >= b.min.x && a.min.y <= b.max.y && a.max.y >= b.min.y;
+
+    private void ApplyDarkColor(SpriteRenderer sr, float gray, float step)
+    {
+        Color old = sr.color;
+        Color target = new Color(gray, gray, gray, originalColors[sr].a);
+        Color next = Color.Lerp(old, target, step);
+        if (!old.Equals(next)) sr.color = next;
+    }
+
+    private void VisitDarkSprite(SpriteRenderer sr, Bounds view, float gray, float step)
+    {
+        if (sr == null || !IntersectsXY(sr.bounds, view) || !currentVisible.Add(sr)) return;
+        ApplyDarkColor(sr, gray, !firstCullFrame && !previousVisible.Contains(sr) ? 1f : step);
+        updatedDarkRenderers++;
+    }
+
+    private void UpdateVisibleDarkSprites(Bounds view, float gray, float step)
+    {
+        currentVisible.Clear();
+        updatedDarkRenderers = 0;
+        Vector2Int lo = Cell(view.min), hi = Cell(view.max);
+        if ((long)(hi.x - lo.x + 1) * (hi.y - lo.y + 1) > 4096)
+        {
+            foreach (var sr in darkSprites) VisitDarkSprite(sr, view, gray, step);
+        }
+        else
+        {
+            for (int x = lo.x; x <= hi.x; x++)
+                for (int y = lo.y; y <= hi.y; y++)
+                    if (darkChunks.TryGetValue(new Vector2Int(x, y), out var list))
+                        foreach (var sr in list) VisitDarkSprite(sr, view, gray, step);
+            foreach (var sr in dynamicDarkSprites) VisitDarkSprite(sr, view, gray, step);
+        }
+        var swap = previousVisible; previousVisible = currentVisible; currentVisible = swap;
+        firstCullFrame = false;
+    }
+
     public void SetSpiritMode(bool active)
     {
         isSpirit = active;
+        previousVisible.Clear(); currentVisible.Clear(); previousTiles.Clear();
+        firstCullFrame = firstTileFrame = true;
+        updatedDarkRenderers = 0;
 
         if (active)
         {
@@ -270,6 +387,10 @@ public class SpiritSceneManager : MonoBehaviour
                 originalTilemapColors[tm] = tm.material.color;
 
         darkSprites.Clear(); restoreSprites.Clear(); glowSprites.Clear(); tileMaterials.Clear();
+        darkChunks.Clear(); dynamicDarkSprites.Clear();
+        previousVisible.Clear(); currentVisible.Clear(); previousTiles.Clear();
+        firstCullFrame = firstTileFrame = true;
+        totalDarkRenderers = updatedDarkRenderers = 0;
         if (!optimizeVisualUpdates)
         {
             allLights = GameObject.FindObjectsByType<Light2D>(FindObjectsSortMode.None);
@@ -293,6 +414,7 @@ public class SpiritSceneManager : MonoBehaviour
             else if (layer == shard || layer == door) restoreSprites.Add(sr);
             else if (layer != bg) darkSprites.Add(sr);
         }
+        BuildDarkChunks();
         foreach (var tm in allTilemaps) if (tm != null) tileMaterials[tm] = tm.material;
         allLights = GameObject.FindObjectsByType<Light2D>(FindObjectsSortMode.None);
     }

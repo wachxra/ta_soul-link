@@ -62,7 +62,6 @@ public class SpiritController : MonoBehaviour
         rb.gravityScale = 0;
     }
 
-    // Final: reset transient state before reusing the spirit.
     public void ResetForReuse(Vector3 position)
     {
         moveInput = bounceVelocity = Vector2.zero;
