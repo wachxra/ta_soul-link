@@ -29,6 +29,11 @@ public class PlayerFormSwitcher : MonoBehaviour
     private static readonly ProfilerMarker SpawnMarker = new ProfilerMarker("Benchmark.Spirit.Instantiate");
     private static readonly ProfilerMarker DestroyMarker = new ProfilerMarker("Benchmark.Spirit.DestroyRequest");
 
+    [Header("Final Optimization")]
+    [SerializeField] private bool reuseSpirit = true;
+    private GameObject pooledSpirit;
+    private readonly List<GameObject> pooledBenchmarkSpirits = new List<GameObject>();
+    private static readonly ProfilerMarker ReuseMarker = new ProfilerMarker("SoulLink.Spirit.Reuse");
     private GameObject spiritInstance;
     private bool isInSpirit = false;
 
@@ -38,6 +43,11 @@ public class PlayerFormSwitcher : MonoBehaviour
 
     void Start()
     {
+        string family = GameplaySceneRoute.Family(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+        if (family == "Before_" || family == "Final_")
+        {
+            reuseSpirit = family == "Final_";
+        }
         if (benchmarkSelector == null) benchmarkSelector = FindAnyObjectByType<BenchmarkSceneSelector>();
         ui = FindAnyObjectByType<UIManager>();
         hostAnimator = GetComponent<Animator>();
@@ -53,6 +63,11 @@ public class PlayerFormSwitcher : MonoBehaviour
                 Physics2D.IgnoreCollision(playerCol, boxCol, true);
         }
 
+        if (reuseSpirit && spiritPrefab != null)
+        {
+            pooledSpirit = Instantiate(spiritPrefab, transform.position, Quaternion.identity);
+            pooledSpirit.SetActive(false);
+        }
         UpdateAllDoorsVisual(false);
 
         if (spiritScene != null)
@@ -83,8 +98,20 @@ public class PlayerFormSwitcher : MonoBehaviour
         AudioManager.Instance?.PlaySFX("spiritOn");
         AudioManager.Instance?.StopLoopSFX("walking");
 
-        using (SpawnMarker.Auto())
-            spiritInstance = Instantiate(spiritPrefab, transform.position, Quaternion.identity);
+        if (reuseSpirit)
+        {
+            using (ReuseMarker.Auto())
+            {
+                if (pooledSpirit == null) pooledSpirit = Instantiate(spiritPrefab, transform.position, Quaternion.identity);
+                spiritInstance = pooledSpirit;
+                spiritInstance.GetComponent<SpiritController>().ResetForReuse(transform.position);
+                spiritInstance.SetActive(true);
+            }
+        }
+        else
+        {
+            using (SpawnMarker.Auto()) spiritInstance = Instantiate(spiritPrefab, transform.position, Quaternion.identity);
+        }
         SpawnBenchmarkSpirits();
 
         SpiritController spiritCtrl = spiritInstance.GetComponent<SpiritController>();
@@ -135,7 +162,9 @@ public class PlayerFormSwitcher : MonoBehaviour
                 spiritCtrl.ReleasePossessedBox();
             }
 
-            using (DestroyMarker.Auto()) Destroy(spiritInstance);
+            if (spiritInstance == pooledSpirit) { using (ReuseMarker.Auto()) spiritInstance.SetActive(false); }
+            else { using (DestroyMarker.Auto()) Destroy(spiritInstance); }
+            spiritInstance = null;
         }
 
         ClearBenchmarkSpirits();
@@ -178,6 +207,14 @@ public class PlayerFormSwitcher : MonoBehaviour
                 int row = i / columns;
                 Vector3 offset = new Vector3((column - (columns - 1) * 0.5f) * benchmarkSpiritSpacing,
                     (row + 1) * benchmarkSpiritSpacing, 0f);
+                if (reuseSpirit && i < pooledBenchmarkSpirits.Count && pooledBenchmarkSpirits[i] != null)
+                {
+                    GameObject cached = pooledBenchmarkSpirits[i];
+                    cached.transform.SetPositionAndRotation(transform.position + offset, Quaternion.identity);
+                    cached.SetActive(true);
+                    benchmarkSpirits.Add(cached);
+                    continue;
+                }
                 GameObject clone = Instantiate(spiritPrefab, transform.position + offset, Quaternion.identity, benchmarkStaging.transform);
                 foreach (MonoBehaviour behaviour in clone.GetComponentsInChildren<MonoBehaviour>(true))
                     behaviour.enabled = false;
@@ -189,6 +226,7 @@ public class PlayerFormSwitcher : MonoBehaviour
                     child.gameObject.tag = "Untagged";
                 clone.SetActive(true);
                 benchmarkSpirits.Add(clone);
+                if (reuseSpirit) pooledBenchmarkSpirits.Add(clone);
             }
             benchmarkStaging.SetActive(true);
         }
@@ -199,7 +237,7 @@ public class PlayerFormSwitcher : MonoBehaviour
         using (DestroyMarker.Auto())
         {
             foreach (GameObject clone in benchmarkSpirits)
-                if (clone != null) { clone.SetActive(false); Destroy(clone); }
+                if (clone != null) { clone.SetActive(false); if (!pooledBenchmarkSpirits.Contains(clone)) Destroy(clone); }
             benchmarkSpirits.Clear();
         }
     }
@@ -207,6 +245,8 @@ public class PlayerFormSwitcher : MonoBehaviour
     private void OnDestroy()
     {
         if (benchmarkStaging != null) Destroy(benchmarkStaging);
+        if (pooledSpirit != null) Destroy(pooledSpirit);
+        if (spiritInstance != null && spiritInstance != pooledSpirit) Destroy(spiritInstance);
     }
 
     private IEnumerator EnableMovementAfterAnimation()

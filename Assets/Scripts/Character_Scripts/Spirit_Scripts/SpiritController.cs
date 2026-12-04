@@ -50,7 +50,7 @@ public class SpiritController : MonoBehaviour
         boxMoveSpeed = speed;
     }
 
-    private void Start()
+    private void Awake()
     {
         ui = FindAnyObjectByType<UIManager>();
 
@@ -60,6 +60,23 @@ public class SpiritController : MonoBehaviour
 
         gameObject.layer = LayerMask.NameToLayer("Spirit");
         rb.gravityScale = 0;
+    }
+
+    // Final: reset transient state before reusing the spirit.
+    public void ResetForReuse(Vector3 position)
+    {
+        moveInput = bounceVelocity = Vector2.zero;
+        lastBoxPos = Vector2.zero;
+        isPossessing = false;
+        possessedBox = null;
+        isFacingRight = true;
+        transform.SetPositionAndRotation(position, Quaternion.identity);
+        rb.position = position;
+        rb.linearVelocity = Vector2.zero;
+        rb.angularVelocity = 0f;
+        ShowSpirit();
+        if (spriteRenderer != null) spriteRenderer.flipX = false;
+        if (animator != null) { animator.Rebind(); animator.Update(0f); }
     }
 
     private void Update()

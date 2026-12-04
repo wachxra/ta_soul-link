@@ -1,6 +1,7 @@
 ﻿using UnityEngine;
 using UnityEngine.SceneManagement;
 using System.Collections.Generic;
+using Unity.Profiling;
 
 [RequireComponent(typeof(SpriteRenderer))]
 public class GhostDoor : MonoBehaviour
@@ -24,11 +25,21 @@ public class GhostDoor : MonoBehaviour
     public LayerMask detectLayer;
     public float detectRange = 3f;
 
+    [Header("Final Optimization")]
+    public bool useTriggerDetection = true;
+    private GhostDoorDetectionZone detectionZone;
+    private readonly List<Collider2D> candidates = new List<Collider2D>();
+    private static readonly ProfilerMarker DetectionMarker = new ProfilerMarker("SoulLink.GhostDoor.Detection");
     private SpriteRenderer sr;
     private HashSet<PlayerHealth> damagedThisFrame = new HashSet<PlayerHealth>();
 
     private void Awake()
     {
+        string family = GameplaySceneRoute.Family(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
+        if (family == "Before_" || family == "Final_")
+        {
+            useTriggerDetection = family == "Final_";
+        }
         sr = GetComponent<SpriteRenderer>();
         UpdateDoorVisualForViewer(false);
     }
@@ -36,17 +47,38 @@ public class GhostDoor : MonoBehaviour
     private void Update()
     {
         damagedThisFrame.Clear();
-        HandlePlayerDetection();
+        using (DetectionMarker.Auto())
+        {
+            if (useTriggerDetection)
+            {
+                if (detectionZone == null) CreateDetectionZone();
+                detectionZone.Configure(detectRange, detectLayer);
+                if (!isDoorActuallyOpen) return;
+                detectionZone.CopyTargets(candidates);
+                HandlePlayerDetection(candidates);
+            }
+            else if (isDoorActuallyOpen)
+                HandlePlayerDetection(Physics2D.OverlapCircleAll(transform.position, detectRange, detectLayer));
+        }
     }
 
-    private void HandlePlayerDetection()
+    private void CreateDetectionZone()
     {
-        if (!isDoorActuallyOpen) return;
+        var zone = new GameObject("Ghost Detection Zone");
+        zone.layer = gameObject.layer;
+        zone.transform.SetParent(transform, false);
+        detectionZone = zone.AddComponent<GhostDoorDetectionZone>();
+        detectionZone.Configure(detectRange, detectLayer);
+    }
 
-        Collider2D[] hits = Physics2D.OverlapCircleAll(transform.position, detectRange, detectLayer);
-
-        foreach (var hit in hits)
+    private void HandlePlayerDetection(IList<Collider2D> hits)
+    {
+        for (int i = 0; i < hits.Count; i++)
         {
+            var hit = hits[i];
+            if (hit == null || !hit.enabled || !hit.gameObject.activeInHierarchy) continue;
+            if (useTriggerDetection && ((detectLayer.value & (1 << hit.gameObject.layer)) == 0 ||
+                ((Vector2)hit.ClosestPoint(transform.position) - (Vector2)transform.position).sqrMagnitude > detectRange * detectRange)) continue;
             PlayerHealth health = hit.GetComponent<PlayerHealth>();
 
             if (health == null)
@@ -110,6 +142,7 @@ public class GhostDoor : MonoBehaviour
                     }
 
                     SceneManager.LoadScene(gameOverSceneName);
+                    return;
                 }
             }
         }
@@ -127,9 +160,12 @@ public class GhostDoor : MonoBehaviour
 
     private void ResetAllBoxes()
     {
-        BoxReset[] boxes = GameObject.FindObjectsByType<BoxReset>(FindObjectsSortMode.None);
-        foreach (var box in boxes)
-            box.ResetPosition();
+        if (useTriggerDetection) BoxReset.ResetRegisteredBoxes();
+        else
+        {
+            BoxReset[] boxes = GameObject.FindObjectsByType<BoxReset>(FindObjectsSortMode.None);
+            foreach (var box in boxes) box.ResetPosition();
+        }
     }
 
     private void OnDrawGizmosSelected()
