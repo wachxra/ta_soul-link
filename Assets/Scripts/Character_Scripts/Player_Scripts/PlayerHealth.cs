@@ -24,7 +24,7 @@ public class PlayerHealth : MonoBehaviour
         startPosition = transform.position;
 
         string sceneName = SceneManager.GetActiveScene().name;
-        if (sceneName == "Level01" && PersistentObjectsManager.persistentPlayerData == null)
+        if (GameplaySceneRoute.IsGameplay(sceneName) && PersistentObjectsManager.persistentPlayerData == null)
         {
             ResetLife();
         }
@@ -32,6 +32,7 @@ public class PlayerHealth : MonoBehaviour
 
     private void Awake()
     {
+        PersistentObjectsManager.PrepareFamily(gameObject.scene.name);
         if (PersistentObjectsManager.persistentPlayerData != null)
         {
             currentLife = PersistentObjectsManager.persistentPlayerData.currentLife;

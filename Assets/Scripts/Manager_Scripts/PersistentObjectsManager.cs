@@ -11,6 +11,21 @@ public class PersistentObjectsManager : MonoBehaviour
     public string[] allowedScenes = { "Level01", "Level02" };
 
     private static bool isInitialized = false;
+    private static string dataFamily;
+    public static void PrepareFamily(string scene)
+    {
+        string family = GameplaySceneRoute.Family(scene);
+        if (family == null) return;
+        if (dataFamily != null && dataFamily != family) persistentPlayerData = null;
+        dataFamily = family;
+    }
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        isInitialized = false;
+        dataFamily = null;
+        persistentPlayerData = null;
+    }
 
     public static PlayerData persistentPlayerData;
 
@@ -21,11 +36,13 @@ public class PersistentObjectsManager : MonoBehaviour
         public int totalShardsCollected;
     }
 
+    private bool ownsPersistence;
+
     private void Awake()
     {
         string currentScene = SceneManager.GetActiveScene().name;
 
-        if (allowedScenes.Contains(currentScene))
+        if (GameplaySceneRoute.IsGameplay(currentScene) || allowedScenes.Contains(currentScene))
         {
             if (!isInitialized)
             {
@@ -34,8 +51,16 @@ public class PersistentObjectsManager : MonoBehaviour
 
                 DontDestroyOnLoad(gameObject);
                 isInitialized = true;
+                ownsPersistence = true;
 
                 SceneManager.sceneLoaded += OnSceneLoaded;
+            }
+            else
+            {
+                // Keep the original persistent objects; discard scene duplicates.
+                foreach (GameObject obj in persistentObjects)
+                    if (obj != null && obj.scene == gameObject.scene) Destroy(obj);
+                Destroy(gameObject);
             }
         }
         else
@@ -47,6 +72,7 @@ public class PersistentObjectsManager : MonoBehaviour
     private void OnDestroy()
     {
         SceneManager.sceneLoaded -= OnSceneLoaded;
+        if (ownsPersistence) isInitialized = false;
     }
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)

@@ -102,7 +102,7 @@ public class PauseMenuManager : MonoBehaviour
     {
         if (settingsPanel != null)
             settingsPanel.SetActive(true);
-        
+
         if (AudioManager.Instance != null)
         {
             AudioManager.Instance.RegisterUI(
@@ -145,14 +145,14 @@ public class PauseMenuManager : MonoBehaviour
         Time.timeScale = 1f;
         GameIsPaused = false;
 
-        SceneManager.LoadScene(sceneName);
+        SceneManager.LoadScene(GameplaySceneRoute.Resolve(sceneName));
     }
 
     public void PlayAgain(string sceneName)
     {
         ResetGameData();
         Time.timeScale = 1f;
-        SceneManager.LoadScene(sceneName);
+        SceneManager.LoadScene(GameplaySceneRoute.Resolve(sceneName));
     }
 
     public void BackToMainMenu(string sceneName)
@@ -166,7 +166,7 @@ public class PauseMenuManager : MonoBehaviour
         Time.timeScale = 1f;
         GameIsPaused = false;
 
-        SceneManager.LoadScene(sceneName);
+        SceneManager.LoadScene(GameplaySceneRoute.Resolve(sceneName));
     }
 
     public void ExitGame()

@@ -101,7 +101,7 @@ public class Door : MonoBehaviour
             }
 
             if (!string.IsNullOrEmpty(sceneName))
-                SceneManager.LoadScene(sceneName);
+                SceneManager.LoadScene(GameplaySceneRoute.Resolve(sceneName));
         }
         else
         {

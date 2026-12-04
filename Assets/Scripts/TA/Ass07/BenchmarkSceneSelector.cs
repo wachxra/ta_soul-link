@@ -28,6 +28,11 @@ public class BenchmarkSceneSelector : MonoBehaviour
         public string customComponentName;
     }
 
+    [Header("Final Project")]
+    [SerializeField] private bool finalGameplayMode = true;
+    [SerializeField] private string level01 = "Level01";
+    [SerializeField] private string level02 = "Level02";
+
     [Header("Benchmark Scenes")]
     [SerializeField] private string sceneA = "SceneA";
     [SerializeField] private string sceneB = "SceneB";
@@ -71,7 +76,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
     private readonly List<GameObject> dynamicInstances = new List<GameObject>();
     [Header("Spirit Spawn Benchmark (Scene C)")]
     [SerializeField] private bool useSpiritSpawnBenchmark = false;
-    public bool SpiritSpawnBenchmarkActive => useSpiritSpawnBenchmark && SceneManager.GetActiveScene().name == sceneC;
+    public bool SpiritSpawnBenchmarkActive => !finalGameplayMode && useSpiritSpawnBenchmark && SceneManager.GetActiveScene().name == sceneC;
     public int SpiritSpawnCount => Mathf.Max(1, currentWorkloadLevel);
     public bool IsEnteringWorkloadLevel => enteringWorkloadLevel;
     private int currentWorkloadLevel;
@@ -174,14 +179,17 @@ public class BenchmarkSceneSelector : MonoBehaviour
         if (unlimitedFPS)
             Application.targetFrameRate = -1;
 
-        InitializeWorkloadLevels();
+        if (!finalGameplayMode) InitializeWorkloadLevels();
         SetResolution(normalWidth, normalHeight);
     }
 
     private void Start()
     {
-        CollectWorkloadTargets();
-        RefreshBenchmarkVisuals();
+        if (!finalGameplayMode)
+        {
+            CollectWorkloadTargets();
+            RefreshBenchmarkVisuals();
+        }
 
         StartProfilerRecorders();
 
@@ -199,6 +207,17 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void HandleInput()
     {
+        if (finalGameplayMode)
+        {
+            if (Input.GetKeyDown(KeyCode.F1)) LoadScene(GameplaySceneRoute.Resolve(level01));
+            else if (Input.GetKeyDown(KeyCode.F2)) LoadScene(GameplaySceneRoute.Resolve(level02));
+            else if (Input.GetKeyDown(KeyCode.F5)) LoadScene(SceneManager.GetActiveScene().name);
+            else if (Input.GetKeyDown(KeyCode.F6)) SetResolution(normalWidth, normalHeight);
+            else if (Input.GetKeyDown(KeyCode.F7)) SetResolution(reducedWidth, reducedHeight);
+            else if (Input.GetKeyDown(KeyCode.F9)) { showHUD = !showHUD; if (showHUD) UpdateHUDText(); }
+            else if (Input.GetKeyDown(KeyCode.F11)) ResetPerformance();
+            return;
+        }
         if (enteringWorkloadLevel) return;
         if (Input.GetKeyDown(KeyCode.Period) || Input.GetKeyDown(KeyCode.KeypadPeriod))
         {
@@ -1007,32 +1026,41 @@ public class BenchmarkSceneSelector : MonoBehaviour
             Screen.width + " x " + Screen.height
         );
 
-        AppendStat(
-            "Workload",
-            workloadStatus
-        );
+        if (!finalGameplayMode)
+        {
+            AppendStat(
+                "Workload",
+                workloadStatus
+            );
 
-        AppendStat("Dynamic Workload", ToggleStatus(useDynamicWorkload && !SpiritSpawnBenchmarkActive));
-        if (SpiritSpawnBenchmarkActive) AppendStat("Spirit Spawn Mode", "ON (next F switch)");
-        AppendStat("VSync", ToggleStatus(QualitySettings.vSyncCount > 0));
-        AppendStat("FPS Limit", Application.targetFrameRate > 0
-            ? Application.targetFrameRate.ToString() : "OFF (Unlimited request)");
+            AppendStat("Dynamic Workload", ToggleStatus(useDynamicWorkload && !SpiritSpawnBenchmarkActive));
+            if (SpiritSpawnBenchmarkActive) AppendStat("Spirit Spawn Mode", "ON (next F switch)");
+            AppendStat("VSync", ToggleStatus(QualitySettings.vSyncCount > 0));
+            AppendStat("FPS Limit", Application.targetFrameRate > 0
+                ? Application.targetFrameRate.ToString() : "OFF (Unlimited request)");
 
-        AppendStat(
-            "Targets",
-            targetObjects.Count + " Objects / " +
-            targetComponents.Count + " Components"
-        );
+            AppendStat(
+                "Targets",
+                targetObjects.Count + " Objects / " +
+                targetComponents.Count + " Components"
+            );
 
-        textBuilder.AppendLine();
+            textBuilder.AppendLine();
 
-        textBuilder.AppendLine("<color=#8AB4F8><b>WORKLOAD LEVEL</b></color>");
-        string maximumLevel = (SpiritSpawnBenchmarkActive || useDynamicWorkload)
-            ? (dynamicMaxLevel == 0 ? "Unlimited" : dynamicMaxLevel.ToString())
-            : workloadLevels.Length.ToString();
-        textBuilder.AppendLine("<size=" + Mathf.Max(fontSize + 8, 24) + "><color=#FACC15><b>" +
-            currentWorkloadLevel + " / " + maximumLevel + "</b></color></size>");
-        textBuilder.AppendLine();
+            textBuilder.AppendLine("<color=#8AB4F8><b>WORKLOAD LEVEL</b></color>");
+            string maximumLevel = (SpiritSpawnBenchmarkActive || useDynamicWorkload)
+                ? (dynamicMaxLevel == 0 ? "Unlimited" : dynamicMaxLevel.ToString())
+                : workloadLevels.Length.ToString();
+            textBuilder.AppendLine("<size=" + Mathf.Max(fontSize + 8, 24) + "><color=#FACC15><b>" +
+                currentWorkloadLevel + " / " + maximumLevel + "</b></color></size>");
+            textBuilder.AppendLine();
+
+        }
+        else
+        {
+            AppendStat("VSync", ToggleStatus(QualitySettings.vSyncCount > 0));
+            AppendStat("FPS Limit", Application.targetFrameRate.ToString());
+        }
 
         textBuilder.AppendLine(
             "<color=#8AB4F8><b>PERFORMANCE</b></color>"
@@ -1152,24 +1180,36 @@ public class BenchmarkSceneSelector : MonoBehaviour
             "<color=#8AB4F8><b>CONTROLS</b></color>"
         );
 
-        textBuilder.AppendLine("F1: Scene A (" + sceneA + ")");
-        textBuilder.AppendLine("F2: Scene B (" + sceneB + ")");
-        textBuilder.AppendLine("F3: Scene C (" + sceneC + ")");
-        textBuilder.AppendLine("F4: Scene D (" + sceneD + ")");
-        textBuilder.AppendLine("F5: Reset Current Scene");
-        textBuilder.AppendLine($"F6: Resolution {normalWidth} x {normalHeight}");
-        textBuilder.AppendLine($"F7: Resolution {reducedWidth} x {reducedHeight}");
-        textBuilder.AppendLine("F8: Reduce Workload [" +
-            (targetObjects.Count == 0 && targetComponents.Count == 0
-                ? "N/A" : ToggleStatus(reducedWorkload)) + "]");
-        textBuilder.AppendLine("F9: Benchmark HUD [" + ToggleStatus(showHUD) + "]");
-        textBuilder.AppendLine("F10: Normal Scene (" + normalScene + ")");
-        textBuilder.AppendLine("F11: Reset Performance Statistics");
-        textBuilder.AppendLine("-: Decrease Workload Level");
-        textBuilder.AppendLine("+: Increase Workload Level");
-        textBuilder.AppendLine(".: Set Workload Level");
-        if (SpiritSpawnBenchmarkActive) textBuilder.AppendLine("F: Spawn / Destroy configured spirits");
+        if (finalGameplayMode)
+        {
+            textBuilder.AppendLine("F1: Level01 / F2: Level02");
+            textBuilder.AppendLine("F5: Reload Current Scene");
+            textBuilder.AppendLine("F6: 1080p / F7: 720p");
+            textBuilder.AppendLine("F9: Performance HUD");
+            textBuilder.AppendLine("F11: Reset Performance Statistics");
+            textBuilder.AppendLine("Game HUD: Always ON");
+        }
+        else
+        {
+            textBuilder.AppendLine("F1: Scene A (" + sceneA + ")");
+            textBuilder.AppendLine("F2: Scene B (" + sceneB + ")");
+            textBuilder.AppendLine("F3: Scene C (" + sceneC + ")");
+            textBuilder.AppendLine("F4: Scene D (" + sceneD + ")");
+            textBuilder.AppendLine("F5: Reset Current Scene");
+            textBuilder.AppendLine($"F6: Resolution {normalWidth} x {normalHeight}");
+            textBuilder.AppendLine($"F7: Resolution {reducedWidth} x {reducedHeight}");
+            textBuilder.AppendLine("F8: Reduce Workload [" +
+                (targetObjects.Count == 0 && targetComponents.Count == 0
+                    ? "N/A" : ToggleStatus(reducedWorkload)) + "]");
+            textBuilder.AppendLine("F9: Benchmark HUD [" + ToggleStatus(showHUD) + "]");
+            textBuilder.AppendLine("F10: Normal Scene (" + normalScene + ")");
+            textBuilder.AppendLine("F11: Reset Performance Statistics");
+            textBuilder.AppendLine("-: Decrease Workload Level");
+            textBuilder.AppendLine("+: Increase Workload Level");
+            textBuilder.AppendLine(".: Set Workload Level");
+            if (SpiritSpawnBenchmarkActive) textBuilder.AppendLine("F: Spawn / Destroy configured spirits");
 
+        }
         hudText = textBuilder.ToString();
     }
 
@@ -1281,7 +1321,7 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
     private void DrawWorkloadLevelHUD()
     {
-        if (!showWorkloadLevelHUD) return;
+        if (finalGameplayMode || !showWorkloadLevelHUD) return;
         if (workloadLevelStyle == null)
         {
             workloadLevelStyle = new GUIStyle(GUI.skin.label);

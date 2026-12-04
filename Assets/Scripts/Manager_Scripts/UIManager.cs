@@ -33,39 +33,34 @@ public class UIManager : MonoBehaviour
     [Header("UI Parent")]
     public GameObject uiParent;
 
+    public bool GameHUDVisible => IsGameplayScene();
+
     private PlayerHealth playerHealth;
     private bool isSpirit = false;
     private string currentContext = "Idle";
 
     private void Start()
     {
-        SetUIActive(true);
+        BindPlayer();
+        SetUIActive(IsGameplayScene());
+    }
 
-        playerHealth = GameObject.FindGameObjectWithTag("Player").GetComponent<PlayerHealth>();
-        UpdateHearts();
-        UpdateSkillIcons();
+    private bool IsGameplayScene()
+    {
+        string scene = SceneManager.GetActiveScene().name;
+        return GameplaySceneRoute.IsGameplay(scene);
+    }
 
-        string currentScene = SceneManager.GetActiveScene().name;
-
-        if (currentScene == "Level01" || currentScene == "Level02")
-        {
-            SetUIActive(true);
-        }
-        else
-        {
-            SetUIActive(false);
-        }
-
+    private void BindPlayer()
+    {
         playerHealth = GameObject.FindGameObjectWithTag("Player")?.GetComponent<PlayerHealth>();
-        if (playerHealth != null)
-        {
-            UpdateHearts();
-            UpdateSkillIcons();
-        }
+        if (playerHealth != null) UpdateHearts();
+        UpdateSkillIcons();
     }
 
     private void Update()
     {
+        if (playerHealth == null || !IsGameplayScene()) return;
         UpdateHearts();
 
         if (playerHealth.currentLife <= 0)
@@ -77,16 +72,27 @@ public class UIManager : MonoBehaviour
 
     public void SetUIActive(bool active)
     {
+        // Game HUD is always visible in the two gameplay levels.
+        // Pause/cutscene requests cannot hide it while in gameplay.
+        bool visible = IsGameplayScene();
         if (uiParent != null)
-            uiParent.SetActive(active);
-        else
         {
-            foreach (var heart in hearts)
-                heart.gameObject.SetActive(active);
-
-            if (skillEIcon != null) skillEIcon.gameObject.SetActive(active);
-            if (skillFIcon != null) skillFIcon.gameObject.SetActive(active);
+            if (visible || !transform.IsChildOf(uiParent.transform))
+                uiParent.SetActive(visible);
+            CanvasGroup group = uiParent.GetComponent<CanvasGroup>();
+            if (group != null) group.alpha = visible ? 1f : 0f;
         }
+        if (hearts != null)
+            foreach (var heart in hearts) SetImageVisible(heart, visible);
+        SetImageVisible(skillEIcon, visible);
+        SetImageVisible(skillFIcon, visible);
+    }
+
+    private static void SetImageVisible(Image image, bool visible)
+    {
+        if (image == null) return;
+        if (visible) image.gameObject.SetActive(true);
+        image.enabled = visible;
     }
 
     private void OnEnable()
@@ -101,9 +107,12 @@ public class UIManager : MonoBehaviour
 
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
+        isSpirit = false;
+        currentContext = "Idle";
+        BindPlayer();
         string currentScene = scene.name;
 
-        if (currentScene == "Level01" || currentScene == "Level02")
+        if (GameplaySceneRoute.IsGameplay(currentScene))
         {
             SetUIActive(true);
         }
@@ -116,8 +125,10 @@ public class UIManager : MonoBehaviour
     #region Heart UI
     private void UpdateHearts()
     {
+        if (hearts == null || playerHealth == null) return;
         for (int i = 0; i < hearts.Length; i++)
         {
+            if (hearts[i] == null) continue;
             if (i < playerHealth.currentLife)
                 hearts[i].sprite = fullHeart;
             else
