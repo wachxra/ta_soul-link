@@ -28,10 +28,21 @@ public class BenchmarkSceneSelector : MonoBehaviour
         public string customComponentName;
     }
 
-    [Header("Final Project")]
-    [SerializeField] private bool finalGameplayMode = true;
-    [SerializeField] private string level01 = "Level01";
-    [SerializeField] private string level02 = "Level02";
+    public enum BenchmarkType
+    {
+        Final = 0,
+        Ass07 = 1
+    }
+
+    [Header("Benchmark Mode")]
+    [SerializeField] private BenchmarkType benchmarkType = BenchmarkType.Final;
+    private bool finalGameplayMode => benchmarkType == BenchmarkType.Final;
+
+    [Header("Final Scenes")]
+    [SerializeField] private string beforeLevel01 = "Before_Level01";
+    [SerializeField] private string beforeLevel02 = "Before_Level02";
+    [SerializeField] private string finalLevel01 = "Final_Level01";
+    [SerializeField] private string finalLevel02 = "Final_Level02";
 
     [Header("Benchmark Scenes")]
     [SerializeField] private string sceneA = "SceneA";
@@ -209,8 +220,10 @@ public class BenchmarkSceneSelector : MonoBehaviour
     {
         if (finalGameplayMode)
         {
-            if (Input.GetKeyDown(KeyCode.F1)) LoadScene(GameplaySceneRoute.Resolve(level01));
-            else if (Input.GetKeyDown(KeyCode.F2)) LoadScene(GameplaySceneRoute.Resolve(level02));
+            if (Input.GetKeyDown(KeyCode.F1)) LoadScene(beforeLevel01);
+            else if (Input.GetKeyDown(KeyCode.F2)) LoadScene(beforeLevel02);
+            else if (Input.GetKeyDown(KeyCode.F3)) LoadScene(finalLevel01);
+            else if (Input.GetKeyDown(KeyCode.F4)) LoadScene(finalLevel02);
             else if (Input.GetKeyDown(KeyCode.F5)) LoadScene(SceneManager.GetActiveScene().name);
             else if (Input.GetKeyDown(KeyCode.F6)) SetResolution(normalWidth, normalHeight);
             else if (Input.GetKeyDown(KeyCode.F7)) SetResolution(reducedWidth, reducedHeight);
@@ -1016,6 +1029,8 @@ public class BenchmarkSceneSelector : MonoBehaviour
             "<b>BENCHMARK MONITOR</b>"
         );
 
+        AppendStat("Benchmark Type", benchmarkType.ToString());
+
         AppendStat(
             "Scene",
             SceneManager.GetActiveScene().name
@@ -1182,7 +1197,10 @@ public class BenchmarkSceneSelector : MonoBehaviour
 
         if (finalGameplayMode)
         {
-            textBuilder.AppendLine("F1: Level01 / F2: Level02");
+            textBuilder.AppendLine("F1: " + beforeLevel01);
+            textBuilder.AppendLine("F2: " + beforeLevel02);
+            textBuilder.AppendLine("F3: " + finalLevel01);
+            textBuilder.AppendLine("F4: " + finalLevel02);
             textBuilder.AppendLine("F5: Reload Current Scene");
             textBuilder.AppendLine("F6: 1080p / F7: 720p");
             textBuilder.AppendLine("F9: Performance HUD");
