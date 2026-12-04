@@ -1202,7 +1202,8 @@ public class BenchmarkSceneSelector : MonoBehaviour
             textBuilder.AppendLine("F3: " + finalLevel01);
             textBuilder.AppendLine("F4: " + finalLevel02);
             textBuilder.AppendLine("F5: Reload Current Scene");
-            textBuilder.AppendLine("F6: 1080p / F7: 720p");
+            textBuilder.AppendLine($"F6: Resolution {normalWidth} x {normalHeight}");
+            textBuilder.AppendLine($"F7: Resolution {reducedWidth} x {reducedHeight}");
             textBuilder.AppendLine("F9: Performance HUD");
             textBuilder.AppendLine("F11: Reset Performance Statistics");
             textBuilder.AppendLine("Game HUD: Always ON");
