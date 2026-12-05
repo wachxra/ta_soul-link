@@ -27,7 +27,15 @@ public class GhostDoor : MonoBehaviour
 
     [Header("Final Optimization")]
     public bool useTriggerDetection = true;
+    [Min(0.01f)] public float detectionInterval = 0.02f;
+    private float nextDetectionTime;
+    private int lastTargetVersion = -1;
+    private bool wasOpen;
     private GhostDoorDetectionZone detectionZone;
+    private static readonly ProfilerMarker OverlapMarker = new ProfilerMarker("SoulLink.GhostDoor.OverlapQuery");
+    private static readonly ProfilerMarker TargetMarker = new ProfilerMarker("SoulLink.GhostDoor.TargetUpdate");
+    private static readonly ProfilerMarker SightMarker = new ProfilerMarker("SoulLink.GhostDoor.LineOfSight");
+    private static readonly ProfilerMarker BoxMarker = new ProfilerMarker("SoulLink.GhostDoor.BoxReset");
     private readonly List<Collider2D> candidates = new List<Collider2D>();
     private static readonly ProfilerMarker DetectionMarker = new ProfilerMarker("SoulLink.GhostDoor.Detection");
     private SpriteRenderer sr;
@@ -46,19 +54,30 @@ public class GhostDoor : MonoBehaviour
 
     private void Update()
     {
-        damagedThisFrame.Clear();
         using (DetectionMarker.Auto())
         {
             if (useTriggerDetection)
             {
                 if (detectionZone == null) CreateDetectionZone();
                 detectionZone.Configure(detectRange, detectLayer);
-                if (!isDoorActuallyOpen) return;
-                detectionZone.CopyTargets(candidates);
+                if (!isDoorActuallyOpen) { wasOpen = false; return; }
+                if (!detectionZone.HasTargets) { wasOpen = false; return; }
+                int version = detectionZone.TargetVersion;
+                if (wasOpen && version == lastTargetVersion && Time.time < nextDetectionTime) return;
+                wasOpen = true;
+                nextDetectionTime = Time.time + Mathf.Max(0.01f, detectionInterval);
+                using (TargetMarker.Auto()) detectionZone.CopyTargets(candidates);
+                lastTargetVersion = detectionZone.TargetVersion;
+                damagedThisFrame.Clear();
                 HandlePlayerDetection(candidates);
             }
             else if (isDoorActuallyOpen)
-                HandlePlayerDetection(Physics2D.OverlapCircleAll(transform.position, detectRange, detectLayer));
+            {
+                damagedThisFrame.Clear();
+                Collider2D[] hits;
+                using (OverlapMarker.Auto()) hits = Physics2D.OverlapCircleAll(transform.position, detectRange, detectLayer);
+                HandlePlayerDetection(hits);
+            }
         }
     }
 
@@ -79,26 +98,29 @@ public class GhostDoor : MonoBehaviour
             if (hit == null || !hit.enabled || !hit.gameObject.activeInHierarchy) continue;
             if (useTriggerDetection && ((detectLayer.value & (1 << hit.gameObject.layer)) == 0 ||
                 ((Vector2)hit.ClosestPoint(transform.position) - (Vector2)transform.position).sqrMagnitude > detectRange * detectRange)) continue;
-            PlayerHealth health = hit.GetComponent<PlayerHealth>();
+            PlayerHealth direct = useTriggerDetection ? detectionZone.GetPlayer(hit) : hit.GetComponent<PlayerHealth>();
+            SpiritController cachedSpirit = useTriggerDetection ? detectionZone.GetSpirit(hit) : null;
+            PlayerHealth health = direct;
 
             if (health == null)
             {
-                SpiritController spirit = hit.GetComponent<SpiritController>();
+                SpiritController spirit = useTriggerDetection ? cachedSpirit : hit.GetComponent<SpiritController>();
                 if (spirit != null && spirit.hostBody != null)
-                    health = spirit.hostBody.GetComponent<PlayerHealth>();
+                    health = useTriggerDetection ? detectionZone.GetHostHealth(hit, spirit.hostBody) : spirit.hostBody.GetComponent<PlayerHealth>();
             }
 
             if (health != null && !damagedThisFrame.Contains(health))
             {
                 Vector2 dir = (hit.transform.position - transform.position).normalized;
                 float distance = Vector2.Distance(transform.position, hit.transform.position);
-                RaycastHit2D rayHit = Physics2D.Raycast(transform.position, dir, distance, obstacleLayer);
+                RaycastHit2D rayHit;
+                using (SightMarker.Auto()) rayHit = Physics2D.Raycast(transform.position, dir, distance, obstacleLayer);
                 if (rayHit.collider != null) continue;
 
-                ResetAllBoxes();
+                using (BoxMarker.Auto()) ResetAllBoxes();
 
                 string damageSource = "Player";
-                SpiritController spiritCtrl = hit.GetComponent<SpiritController>();
+                SpiritController spiritCtrl = useTriggerDetection ? cachedSpirit : hit.GetComponent<SpiritController>();
                 if (spiritCtrl != null && spiritCtrl.hostBody != null)
                     damageSource = "Spirit";
 
@@ -108,7 +130,7 @@ public class GhostDoor : MonoBehaviour
 
                 if (health.currentLife > 0)
                 {
-                    PlayerHealth directPlayer = hit.GetComponent<PlayerHealth>();
+                    PlayerHealth directPlayer = useTriggerDetection ? direct : hit.GetComponent<PlayerHealth>();
 
                     if (directPlayer != null)
                     {
@@ -116,18 +138,19 @@ public class GhostDoor : MonoBehaviour
                     }
                     else
                     {
-                        SpiritController spirit = hit.GetComponent<SpiritController>();
+                        SpiritController spirit = useTriggerDetection ? cachedSpirit : hit.GetComponent<SpiritController>();
                         if (spirit != null && spirit.hostBody != null)
                         {
                             spirit.hostBody.position = health.startPosition;
 
-                            PlayerFormSwitcher switcher = spirit.hostBody.GetComponent<PlayerFormSwitcher>();
+                            PlayerFormSwitcher switcher = useTriggerDetection ? detectionZone.GetSwitcher(hit, spirit.hostBody) : spirit.hostBody.GetComponent<PlayerFormSwitcher>();
                             if (switcher != null)
                             {
-                                switcher.SendMessage("ReturnToBody", SendMessageOptions.DontRequireReceiver);
+                                if (useTriggerDetection) switcher.ReturnToBody();
+                                else switcher.SendMessage("ReturnToBody", SendMessageOptions.DontRequireReceiver);
                             }
 
-                            Destroy(spirit.gameObject);
+                            if (!useTriggerDetection || switcher == null) Destroy(spirit.gameObject);
                         }
                     }
                 }
